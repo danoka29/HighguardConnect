@@ -327,10 +327,9 @@ public static class Guide
 
     public static readonly Text Join = new("Before you join",
         "1. Install Steam and Highguard, and sign in to Steam.\r\n" +
-        "2. If the list asks for Tailscale: install it (tailscale.com/download), sign in and accept the server's invite link.\r\n" +
-        "3. Press Set up, and say Yes when Windows asks.\r\n" +
-        "4. Pick the server and press Play. In the game you can invite the others to your party, or just press Play.\r\n" +
-        "5. Voice chat is the game's own, push to talk. Windows asks once each time you play to set it up, and it undoes itself when " +
+        "2. Press Set up, and say Yes when Windows asks.\r\n" +
+        "3. Pick the server and press Play. In the game you can invite the others to your party, or just press Play.\r\n" +
+        "4. Voice chat is the game's own, push to talk. Windows asks once each time you play to set it up, and it undoes itself when " +
         "you close the game. Don't want it? Set Preferred Voice Chat to None in the game's settings.\r\n\r\n" +
         "Highguard is installed but not found? Press Game folder.\r\n" +
         "Remove setup puts this PC back to normal.");

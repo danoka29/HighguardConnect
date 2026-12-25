@@ -320,11 +320,11 @@ public static class Checklist
     {
         if (string.IsNullOrEmpty(hostAddress)) hostAddress = (await Listed.Find())?.Address;
         var checks = Playing(typedName).ToList();
-        if (!Listed.Public(hostAddress)) checks.AddRange(Network());
-        if (string.IsNullOrEmpty(hostAddress)) { checks.Add(new Check(false, "No server found (is it online, and shared with you?)")); return checks; }
+        if (!string.IsNullOrEmpty(hostAddress) && !Listed.Public(hostAddress)) checks.AddRange(Network());
+        if (string.IsNullOrEmpty(hostAddress)) { checks.Add(new Check(false, "No server found (is this PC online?)")); return checks; }
         var lobby = await Lobby.Info(hostAddress) != null;
         checks.Add(lobby ? new Check(true, $"Found the server ({hostAddress})")
-                         : new Check(false, $"No server at {hostAddress} (is it online, and shared with you?)"));
+                         : new Check(false, $"The server doesn't answer ({hostAddress})"));
         var set = Hosts.Ours() == hostAddress && await Lobby.GameReaches();
         checks.Add(set ? new Check(true, "This PC is set up to join")
                        : new Check(false, "This PC isn't set up yet", lobby ? () => Prepare(hostAddress) : null));
