@@ -20,4 +20,4 @@ What it changes on your PC:
 
 **Remove setup** undoes all of it. Your game files are not touched. The app sends your Steam name and ID to the server and nothing else. It updates itself from this page when it opens, and GitHub builds it from the code here.
 
-Not affiliated with the developers of Highguard.
+Not affiliated with Wildlight Entertainment, the developers of Highguard.
