@@ -4,6 +4,8 @@ Windows app for joining a privately hosted Highguard server.
 
 [Download HighguardConnect.exe](https://github.com/danoka29/HighguardConnect/releases/latest/download/HighguardConnect.exe)
 
+[Demo video](https://youtu.be/K0HvtUF_Jbc)
+
 1. Install Steam and Highguard, and sign in to Steam.
 2. Install [Tailscale](https://tailscale.com/download) and accept the host's invite link.
 3. Open the app, press **Set up**, then **Play**.
