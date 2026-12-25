@@ -113,7 +113,7 @@ public static class HostFinder
     public static async Task<List<FoundHost>> Find(string? lastUsed, bool includeSelf = false)
     {
         var mine = new HashSet<string> { Tailscale.Address() ?? "", Radmin.Address() ?? "" };
-        var candidates = TailscalePeers().Concat(RadminNeighbours()).Prepend(lastUsed ?? "").Prepend((await Listed.Find())?.Address ?? "")
+        var candidates = TailscalePeers().Concat(RadminNeighbours()).Prepend(lastUsed ?? "")
             .Where(a => a.Length > 0 && (includeSelf && a == lastUsed || !mine.Contains(a)) && !a.EndsWith(".255") && a != "26.0.0.1").Distinct().Take(64).ToList();
         var answers = await Task.WhenAll(candidates.Select(async a => (a, info: await Lobby.Info(a))));
         return answers.Where(x => x.info?["lobby"]?.ToString() == "highguard-v2")
@@ -318,9 +318,7 @@ public static class Checklist
     /// <summary>To join: what it takes to play, then the way to the server.</summary>
     public static async Task<List<Check>> ForJoining(string? hostAddress, string? typedName = null)
     {
-        if (string.IsNullOrEmpty(hostAddress)) hostAddress = (await Listed.Find())?.Address;
-        var checks = Playing(typedName).ToList();
-        if (!Listed.Public(hostAddress)) checks.AddRange(Network());
+        var checks = Playing(typedName).Concat(Network()).ToList();
         if (string.IsNullOrEmpty(hostAddress)) { checks.Add(new Check(false, "No server found (is it online, and shared with you?)")); return checks; }
         var lobby = await Lobby.Info(hostAddress) != null;
         checks.Add(lobby ? new Check(true, $"Found the server ({hostAddress})")
@@ -335,7 +333,7 @@ public static class Checklist
     /// (VoiceAddress.cs).</summary>
     static async Task Prepare(string hostAddress)
     {
-        var pem = await Lobby.CertificatePem(hostAddress) ?? throw new InvalidOperationException("the server gave no certificate, or not the one it should");
+        var pem = await Lobby.CertificatePem(hostAddress) ?? throw new InvalidOperationException("the server gave no certificate");
         var file = Path.Combine(Path.GetTempPath(), "highguard-connect-server.crt");
         await File.WriteAllTextAsync(file, pem);
         if (!(Game.WantsVoice() ? VoiceAddress.Keep(hostAddress, file) : Program.AsAdmin("prepare", hostAddress, file))) throw new InvalidOperationException("Windows was not allowed to set this PC up");

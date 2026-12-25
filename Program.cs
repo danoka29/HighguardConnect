@@ -335,49 +335,6 @@ public static class Steam
 }
 
 /// <summary>Talking to a lobby.</summary>
-/// <summary>The server that is on the internet, as this app's page on GitHub names it (server.json): its address, and the
-/// SHA-256 of the two certificates it shows, so that nobody in between can give another.</summary>
-public static class Listed
-{
-    public sealed record Server(string Address, string Lobby, string Voice);
-
-    static Server? _server;
-    static DateTime _asked;
-
-    public static async Task<Server?> Find()
-    {
-        if (DateTime.UtcNow - _asked < TimeSpan.FromMinutes(1)) return _server;
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
-            var file = JsonNode.Parse(await http.GetStringAsync("https://raw.githubusercontent.com/danoka29/HighguardConnect/main/server.json"));
-            string Text(string what) => file?[what]?.ToString() ?? "";
-            _server = System.Net.IPAddress.TryParse(Text("address"), out var address) ? new Server(address.ToString(), Text("lobby"), Text("voice")) : null;
-        }
-        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { _server = null; }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { }   // as it was last known
-        _asked = DateTime.UtcNow;
-        return _server;
-    }
-
-    /// <summary>Whether an address is on the open internet, reached without Tailscale or Radmin VPN.</summary>
-    public static bool Public(string? address)
-    {
-        if (!System.Net.IPAddress.TryParse(address, out var ip) || ip.GetAddressBytes() is not { Length: 4 } b) return false;
-        return !(b[0] is 0 or 10 or 26 or 127 or >= 224 || b[0] == 172 && b[1] is >= 16 and < 32 || b[0] == 192 && b[1] == 168
-                 || b[0] == 169 && b[1] == 254 || b[0] == 100 && b[1] is >= 64 and < 128);
-    }
-
-    /// <summary>Whether a certificate may be trusted: over the internet only the listed one.</summary>
-    public static async Task<bool> Fits(string address, string pem, bool voice)
-    {
-        if (!Public(address)) return true;   // Tailscale and Radmin VPN see to it themselves
-        if (await Find() is not { } server || server.Address != address) return false;
-        using var certificate = Certificate.Parse(pem);
-        return string.Equals(Convert.ToHexString(SHA256.HashData(certificate.RawData)), voice ? server.Voice : server.Lobby, StringComparison.OrdinalIgnoreCase);
-    }
-}
-
 public static class Lobby
 {
     static HttpClient Plain() => new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(4) };
@@ -397,7 +354,7 @@ public static class Lobby
 
     public static async Task<string?> CertificatePem(string address, string which = "/lobby-cert")
     {
-        try { using var http = Plain(); return await http.GetStringAsync($"http://{address}:{Program.LobbyPort}{which}") is { } pem && await Listed.Fits(address, pem, which == "/voice-cert") ? pem : null; }
+        try { using var http = Plain(); return await http.GetStringAsync($"http://{address}:{Program.LobbyPort}{which}"); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return null; }
     }
 
@@ -408,10 +365,8 @@ public static class Lobby
         try
         {
             using var http = Plain();
-            var body = new JsonObject { ["steamId"] = steamId, ["name"] = name, ["key"] = Settings.PlayerKey() }.ToJsonString();
-            // Where this PC is set up for the server, by the way the game takes: nobody in between reads the key.
-            var server = Hosts.Ours() == address ? $"https://{Program.ServiceNames[0]}" : $"http://{address}:{Program.LobbyPort}";
-            return (int)(await http.PostAsync($"{server}/lobby-name", new StringContent(body, Encoding.UTF8, "application/json"))).StatusCode;
+            var body = new JsonObject { ["steamId"] = steamId, ["name"] = name }.ToJsonString();
+            return (int)(await http.PostAsync($"http://{address}:{Program.LobbyPort}/lobby-name", new StringContent(body, Encoding.UTF8, "application/json"))).StatusCode;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return 0; }
     }
@@ -437,16 +392,6 @@ public sealed class Settings
     public string Name { get; set; } = "";   // typed when the app finds no Steam account
     public string GameFolder { get; set; } = "";   // chosen when the app can't find Highguard through Steam
     public bool HideJoinGuide3 { get; set; }   // the number goes up when the steps change, so they show again
-
-    /// <summary>This player's own secret, made once: a server on the internet knows them by it.</summary>
-    public string Key { get; set; } = "";
-
-    public static string PlayerKey()
-    {
-        var settings = Load();
-        if (settings.Key.Length != 64) { settings.Key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(); settings.Save(); }
-        return settings.Key;
-    }
 
     public static Settings Load()
     {
