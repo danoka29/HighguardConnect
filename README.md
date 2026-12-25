@@ -18,4 +18,6 @@ What it changes on your PC:
 
 Windows warns about the exe because it isn't signed: More info > Run anyway. GitHub builds it from the code here.
 
+Questions, or looking for players? [Discord](https://discord.gg/E5eXUgDgq)
+
 Not affiliated with the developers of Highguard.
