@@ -235,6 +235,7 @@ public sealed class MainWindow : Form
     {
         _settings.HostAddress = TypedHost() ?? _settings.HostAddress;
         _settings.Name = _myName.Text.Trim();
+        _settings.Key = Settings.PlayerKey();
         _settings.Save();
     }
 
@@ -326,11 +327,10 @@ public static class Guide
 
     public static readonly Text Join = new("Before you join",
         "1. Install Steam and Highguard, and sign in to Steam.\r\n" +
-        "2. Install Tailscale (tailscale.com/download) and sign in.\r\n" +
-        "3. Accept the server's invite link.\r\n" +
-        "4. Press Set up, and say Yes when Windows asks.\r\n" +
-        "5. Pick the server and press Play. In the game you can invite the others to your party, or just press Play.\r\n" +
-        "6. Voice chat is the game's own, push to talk. Windows asks once each time you play to set it up, and it undoes itself when " +
+        "2. If the list asks for Tailscale: install it (tailscale.com/download), sign in and accept the server's invite link.\r\n" +
+        "3. Press Set up, and say Yes when Windows asks.\r\n" +
+        "4. Pick the server and press Play. In the game you can invite the others to your party, or just press Play.\r\n" +
+        "5. Voice chat is the game's own, push to talk. Windows asks once each time you play to set it up, and it undoes itself when " +
         "you close the game. Don't want it? Set Preferred Voice Chat to None in the game's settings.\r\n\r\n" +
         "Highguard is installed but not found? Press Game folder.\r\n" +
         "Remove setup puts this PC back to normal.");
