@@ -37,7 +37,7 @@ public static class Radmin
     public static void Download() => Process.Start(new ProcessStartInfo("https://www.radmin-vpn.com/") { UseShellExecute = true });
 }
 
-/// <summary>Tailscale: the network players reach the host through. A PC that is connected has an address in
+/// <summary>Tailscale: the network players reach the server through. A PC that is connected has an address in
 /// 100.64.0.0/10 on the Tailscale adapter.</summary>
 public static class Tailscale
 {
@@ -67,11 +67,11 @@ public static class Tailscale
     public static void Download() => Process.Start(new ProcessStartInfo("https://tailscale.com/download/windows") { UseShellExecute = true });
 }
 
-/// <summary>A lobby found on the network: its address and who hosts it.</summary>
+/// <summary>A server found on the network: its address and whose it is.</summary>
 public sealed record FoundHost(string Address, string Host, int Online);
 
-/// <summary>Finding the host without typing an address: the machines this PC knows on Tailscale (its peers, which
-/// include PCs shared with it) and on Radmin VPN (its neighbours on the Radmin adapter), each asked for a lobby.</summary>
+/// <summary>Finding the server without typing an address: the machines this PC knows on Tailscale (its peers, which
+/// include PCs shared with it) and on Radmin VPN (its neighbours on the Radmin adapter), each asked whether it has one.</summary>
 public static class HostFinder
 {
     static IEnumerable<string> TailscalePeers()
@@ -109,7 +109,7 @@ public static class HostFinder
         foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) yield return line;
     }
 
-    /// <summary>Every lobby that answers on the machines this PC knows (and the last host used), best first.</summary>
+    /// <summary>Every server that answers on the machines this PC knows (and the last one used), best first.</summary>
     public static async Task<List<FoundHost>> Find(string? lastUsed, bool includeSelf = false)
     {
         var mine = new HashSet<string> { Tailscale.Address() ?? "", Radmin.Address() ?? "" };
@@ -306,7 +306,7 @@ public static class Checklist
                                                       : new Check(false, "Windows is missing files the game needs (Microsoft Visual C++)", CppFiles.Install);
     }
 
-    /// <summary>The network between the players and the host: Tailscale, or Radmin VPN.</summary>
+    /// <summary>The network between the players and the server: Tailscale, or Radmin VPN.</summary>
     static IEnumerable<Check> Network()
     {
         if (Tailscale.Address() is { } tailnet) yield return new Check(true, $"Connected through Tailscale ({tailnet})");
@@ -315,45 +315,28 @@ public static class Checklist
         else yield return new Check(false, "Tailscale isn't connected (sign in to it)", () => Do(Tailscale.Open));
     }
 
-    /// <summary>To join: what it takes to play, then the way to the host.</summary>
+    /// <summary>To join: what it takes to play, then the way to the server.</summary>
     public static async Task<List<Check>> ForJoining(string? hostAddress, string? typedName = null)
     {
         var checks = Playing(typedName).Concat(Network()).ToList();
-        if (string.IsNullOrEmpty(hostAddress)) { checks.Add(new Check(false, "No host found (is the host online, and is their PC shared with you?)")); return checks; }
+        if (string.IsNullOrEmpty(hostAddress)) { checks.Add(new Check(false, "No server found (is it online, and shared with you?)")); return checks; }
         var lobby = await Lobby.Info(hostAddress) != null;
-        checks.Add(lobby ? new Check(true, $"Found the host's lobby ({hostAddress})")
-                         : new Check(false, $"{hostAddress} isn't hosting, or isn't shared with you"));
+        checks.Add(lobby ? new Check(true, $"Found the server ({hostAddress})")
+                         : new Check(false, $"No server at {hostAddress} (is it online, and shared with you?)"));
         var set = Hosts.Ours() == hostAddress && await Lobby.GameReaches();
         checks.Add(set ? new Check(true, "This PC is set up to join")
                        : new Check(false, "This PC isn't set up yet", lobby ? () => Prepare(hostAddress) : null));
         return checks;
     }
 
-    /// <summary>The host's PC: the network, the server copy and the firewall. Hosting needs no Steam.</summary>
-    public static Task<List<Check>> ForHosting(HostSetup? host)
-    {
-        var checks = Network().ToList();
-        checks.Add(host is { HasGame: true } ? new Check(true, "The server copy is on this PC")
-                   : host != null ? new Check(false, "No server copy chosen yet")
-                   : new Check(false, "The server copy isn't on this PC"));
-        checks.Add(Firewall.Present() ? new Check(true, "Players can connect through the firewall")
-                                      : new Check(false, "Players can't connect through the firewall yet", AllowFirewall));
-        return Task.FromResult(checks);
-    }
-
     /// <summary>Gets this PC ready to join, in one administrator run. With voice chat on, that run then stays for it
     /// (VoiceAddress.cs).</summary>
     static async Task Prepare(string hostAddress)
     {
-        var pem = await Lobby.CertificatePem(hostAddress) ?? throw new InvalidOperationException("the host's lobby gave no certificate");
-        var file = Path.Combine(Path.GetTempPath(), "highguard-connect-host.crt");
+        var pem = await Lobby.CertificatePem(hostAddress) ?? throw new InvalidOperationException("the server gave no certificate");
+        var file = Path.Combine(Path.GetTempPath(), "highguard-connect-server.crt");
         await File.WriteAllTextAsync(file, pem);
         if (!(Game.WantsVoice() ? VoiceAddress.Keep(hostAddress, file) : Program.AsAdmin("prepare", hostAddress, file))) throw new InvalidOperationException("Windows was not allowed to set this PC up");
     }
 
-    static Task AllowFirewall()
-    {
-        if (!Program.AsAdmin("firewall")) throw new InvalidOperationException("the firewall rules were not added");
-        return Task.CompletedTask;
-    }
 }

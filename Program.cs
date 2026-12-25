@@ -1,13 +1,11 @@
-// Highguard Connect: join or host a private Highguard server.
+// Highguard Connect: joins a private Highguard server.
 //
-//   Join  gets this PC ready (trusts the host's certificate, points the game's two server names at the host), tells the
-//         host your Steam name and starts Highguard through Steam. Nothing in the game is changed or added.
-//         Voice chat's address leads to the host only while the game runs (VoiceAddress.cs).
-//   Host  opens a lobby to other players and lets them through Windows' firewall. Needs the hosting part (the host
-//         folder).
+// It gets this PC ready (trusts the server's certificate, points the game's two server names at the server), tells the
+// server your Steam name and starts Highguard through Steam. Nothing in the game is changed or added. Voice chat's
+// address leads to the server only while the game runs (VoiceAddress.cs).
 //
-// Command line: whoami | find [ADDRESS] | game [FOLDER] | cpp-files [FOLDER] | check [ADDRESS] | check-host |
-// server-copy FOLDER, and --admin ... for what the window asks Windows to run as administrator (Admin below).
+// Command line: whoami | find [ADDRESS] | game [FOLDER] | cpp-files [FOLDER] | check [ADDRESS], and --admin ... for what
+// the window asks Windows to run as administrator (Admin below).
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
@@ -46,19 +44,11 @@ public static class Program
         }
         if (args.Length >= 1 && args[0] == "find")
         {
-            // The hosts the Join tab would list (find ADDRESS also asks that address, e.g. this PC's own).
+            // The servers the window would list (find ADDRESS also asks that address, e.g. this PC's own).
             var found = HostFinder.Find(args.Length > 1 ? args[1] : null, includeSelf: args.Length > 1).Result;
-            foreach (var host in found) Console.WriteLine($"{host.Host} is hosting ({host.Address}), {host.Online} in the lobby");
-            if (found.Count == 0) Console.WriteLine("no host found");
+            foreach (var host in found) Console.WriteLine($"{host.Host}'s server ({host.Address}), {host.Online} in the lobby");
+            if (found.Count == 0) Console.WriteLine("no server found");
             return found.Count > 0 ? 0 : 1;
-        }
-        if (args.Length >= 2 && args[0] == "server-copy")
-        {
-            // What Choose... on the Host tab does.
-            var setup = HostSetup.Find();
-            if (setup == null) { Console.WriteLine("this app has no hosting part (host folder beside it)"); return 1; }
-            try { Console.WriteLine($"server copy: {setup.WithServerCopy(args[1]).Game}"); return 0; }
-            catch (InvalidOperationException e) { Console.WriteLine(e.Message); return 1; }
         }
         if (args.Length >= 1 && args[0] == "game")
         {
@@ -76,13 +66,7 @@ public static class Program
             Console.WriteLine(broken.Count == 0 ? "all there" : $"missing or broken: {string.Join(", ", broken)}");
             return broken.Count;
         }
-        if (args.Length >= 1 && args[0] is "check" or "check-host")
-        {
-            // The checklist the window shows, as text.
-            var checks = args[0] == "check" ? Checklist.ForJoining(args.Length > 1 ? args[1] : null, Settings.Load().Name).Result : Checklist.ForHosting(HostSetup.Find()).Result;
-            foreach (var c in checks) Console.WriteLine($"{(c.Ok ? "OK " : "-- ")} {c.Text}{(c.Ok || c.Fix == null ? "" : "  [the app can fix this]")}");
-            return checks.All(c => c.Ok) ? 0 : 1;
-        }
+        if (args.Length >= 1 && args[0] == "check") return Print(Checklist.ForJoining(args.Length > 1 ? args[1] : null, Settings.Load().Name).Result);
         // A newer version that was downloaded before takes over now (--stay: it just tried and couldn't).
         var stay = args is ["--stay"];
         if (!stay && Updates.HandOver()) return 0;
@@ -91,9 +75,16 @@ public static class Program
         return 0;
     }
 
+    /// <summary>The checklist the window shows, as text.</summary>
+    static int Print(List<Check> checks)
+    {
+        foreach (var c in checks) Console.WriteLine($"{(c.Ok ? "OK " : "-- ")} {c.Text}{(c.Ok || c.Fix == null ? "" : "  [the app can fix this]")}");
+        return checks.All(c => c.Ok) ? 0 : 1;
+    }
+
     // ------------------------------------------------------------------ run as administrator
 
-    /// <summary>What needs an administrator: the hosts file and certificate (to join), the firewall rules (to host).</summary>
+    /// <summary>What needs an administrator: the hosts file and the certificate.</summary>
     static int Admin(string what, string[] more)
     {
         try
@@ -102,11 +93,10 @@ public static class Program
             {
                 case "hosts-set": Hosts.Set(IPAddress.Parse(more[0]).ToString(), Marker, ServiceNames); break;
                 case "hosts-clear": Hosts.Clear(Marker); break;
-                case "firewall": Firewall.Allow(); break;
                 case "prepare": Prepare(more[0], more[1]); break;
                 case "keep":
                     // Not on this thread: it has no window, so Windows' notice that it shuts down would never arrive.
-                    Task.Run(() => VoiceAddress.Run(more[0], int.Parse(more[1]), more[2], more[3], more[4])).GetAwaiter().GetResult();
+                    Task.Run(() => VoiceAddress.Run(more[0], int.Parse(more[1]), more[2], more[3])).GetAwaiter().GetResult();
                     break;
                 case "undo":
                     VoiceAddress.TakeBack();
@@ -124,12 +114,12 @@ public static class Program
         }
     }
 
-    /// <summary>Trusts the host's certificate on this PC and points the game's two names at the host. A certificate that
-    /// covers anything else is refused.</summary>
+    /// <summary>Trusts the server's certificate on this PC and points the game's two names at the server. A certificate
+    /// that covers anything else is refused.</summary>
     public static void Prepare(string address, string certificateFile)
     {
         using var certificate = Certificate.Parse(File.ReadAllText(certificateFile));
-        if (!Certificate.IsFor(certificate, ServiceNames)) throw new InvalidOperationException("the host's certificate is for more than the game");
+        if (!Certificate.IsFor(certificate, ServiceNames)) throw new InvalidOperationException("the server's certificate is for more than the game");
         Certificate.TrustForPc(certificate);
         Hosts.Set(IPAddress.Parse(address).ToString(), Marker, ServiceNames);
     }
@@ -153,7 +143,7 @@ public static class Program
     }
 }
 
-/// <summary>The lines in the Windows hosts file that point names at the host. They are marked, so they can be removed
+/// <summary>The lines in the Windows hosts file that point names at the server. They are marked, so they can be removed
 /// again. Lines someone else made for the same names are commented out and come back on Clear.</summary>
 public static class Hosts
 {
@@ -226,43 +216,13 @@ public static class Hosts
     }
 }
 
-/// <summary>The host's firewall rules: the lobby (TCP 17350 and 443) and the match servers (UDP 7777-7787), only
-/// from Tailscale (100.64.0.0/10) and Radmin VPN (26.0.0.0/8) addresses and the local network. Their description
-/// names the networks: older rules without Tailscale count as missing and are made again.</summary>
-public static class Firewall
-{
-    public static void Allow()
-    {
-        var script = string.Join("; ",
-            "Remove-NetFirewallRule -DisplayName 'Highguard Connect lobby','Highguard Connect matches' -ErrorAction SilentlyContinue",
-            "New-NetFirewallRule -DisplayName 'Highguard Connect lobby' -Direction Inbound -Protocol TCP -LocalPort 17350,443 -RemoteAddress 100.64.0.0/10,26.0.0.0/8,LocalSubnet -Description 'tailscale radmin lan' -Action Allow -Profile Any | Out-Null",
-            "New-NetFirewallRule -DisplayName 'Highguard Connect matches' -Direction Inbound -Protocol UDP -LocalPort 7777-7787 -RemoteAddress 100.64.0.0/10,26.0.0.0/8,LocalSubnet -Description 'tailscale radmin lan' -Action Allow -Profile Any | Out-Null");
-        using var p = Process.Start(new ProcessStartInfo("powershell", $"-NoProfile -Command \"{script}\"") { CreateNoWindow = true, UseShellExecute = false })!;
-        p.WaitForExit();
-        if (p.ExitCode != 0) throw new InvalidOperationException("the firewall rules were not made");
-    }
-
-    public static bool Present()
-    {
-        try
-        {
-            using var p = Process.Start(new ProcessStartInfo("powershell", "-NoProfile -Command \"(Get-NetFirewallRule -DisplayName 'Highguard Connect lobby','Highguard Connect matches' -ErrorAction SilentlyContinue | Where-Object { $_.Description -like '*tailscale*' } | Measure-Object).Count\"")
-            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
-            var output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            return output.Trim() == "2";
-        }
-        catch (System.ComponentModel.Win32Exception) { return false; }
-    }
-}
-
-/// <summary>The host's certificates, trusted by this PC.</summary>
+/// <summary>The server's certificates, trusted by this PC.</summary>
 public static class Certificate
 {
     public static X509Certificate2 Parse(string pem) => X509Certificate2.CreateFromPem(pem);
 
     /// <summary>Whether a certificate is for these names only, and can't sign others. Nothing else is ever trusted,
-    /// whatever a host sends.</summary>
+    /// whatever a server sends.</summary>
     public static bool IsFor(X509Certificate2 cert, params string[] names) =>
         cert.Extensions.OfType<X509BasicConstraintsExtension>().Any() && cert.Extensions.OfType<X509BasicConstraintsExtension>().All(e => !e.CertificateAuthority) &&
         cert.Extensions.OfType<X509SubjectAlternativeNameExtension>().SelectMany(e => e.EnumerateDnsNames()).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(names);
@@ -283,7 +243,7 @@ public static class Certificate
         TrustForPc(cert);
     }
 
-    /// <summary>Removes the host's certificate for these names again.</summary>
+    /// <summary>Removes the server's certificate for these names again.</summary>
     public static void ForgetForPc(params string[] names)
     {
         using var store = new X509Store(StoreName.Root, StoreLocation.LocalMachine);
@@ -385,7 +345,7 @@ public static class Lobby
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { return null; }
     }
 
-    /// <summary>All that the host's status page shows: who is on, and the matches.</summary>
+    /// <summary>All that the server's status page shows: who is on, and the matches.</summary>
     public static async Task<JsonObject?> Status(string address)
     {
         try { using var http = Plain(); return JsonNode.Parse(await http.GetStringAsync($"http://{address}:{Program.LobbyPort}/status.json")) as JsonObject; }
@@ -398,23 +358,8 @@ public static class Lobby
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return null; }
     }
 
-    /// <summary>Sets the bots per match in the lobby on this PC, from the next match on.</summary>
-    public static Task<bool> SetBots(int bots) => Post("/lobby-settings", new JsonObject { ["bots"] = bots });
-
-    static async Task<bool> Post(string path, JsonObject body)
-    {
-        try
-        {
-            using var http = Plain();
-            var answer = await http.PostAsync($"http://127.0.0.1:{Program.LobbyPort}{path}", new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"));
-            return answer.IsSuccessStatusCode;
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return false; }
-    }
-
-    /// <summary>Tells the host's lobby this player's Steam ID and name. Without a Steam account the name is one the
-    /// player typed, which the lobby refuses (409) when someone else has it. Returns the HTTP status, 0 for no
-    /// answer.</summary>
+    /// <summary>Tells the server this player's Steam ID and name. Without a Steam account the name is one the player
+    /// typed, which the server refuses (409) when someone else has it. Returns the HTTP status, 0 for no answer.</summary>
     public static async Task<int> Tell(string address, string steamId, string name)
     {
         try
@@ -426,8 +371,8 @@ public static class Lobby
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return 0; }
     }
 
-    /// <summary>Whether the game would reach the host: its server name leads to the host's lobby, and the certificate
-    /// is trusted.</summary>
+    /// <summary>Whether the game would reach the server: its server name leads there, and the certificate is
+    /// trusted.</summary>
     public static async Task<bool> GameReaches()
     {
         try
@@ -440,34 +385,13 @@ public static class Lobby
     }
 }
 
-/// <summary>This PC's address for other players: its Tailscale one, else its Radmin VPN one, else its LAN one.</summary>
-public static class Address
-{
-    public static (string? Address, string Kind) Mine()
-    {
-        if (Tailscale.Address() is { } tailnet) return (tailnet, "Tailscale");
-        string? lan = null;
-        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up))
-            foreach (var a in nic.GetIPProperties().UnicastAddresses.Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork))
-            {
-                var text = a.Address.ToString();
-                if (text.StartsWith("127.") || text.StartsWith("169.254.")) continue;
-                if (nic.Name.Contains("Radmin", StringComparison.OrdinalIgnoreCase) || nic.Description.Contains("Radmin", StringComparison.OrdinalIgnoreCase)) return (text, "Radmin VPN");
-                lan ??= text;
-            }
-        return (lan, "local network");
-    }
-}
-
 /// <summary>What the window remembers between runs.</summary>
 public sealed class Settings
 {
     public string HostAddress { get; set; } = "";
     public string Name { get; set; } = "";   // typed when the app finds no Steam account
-    public int Bots { get; set; }
     public string GameFolder { get; set; } = "";   // chosen when the app can't find Highguard through Steam
     public bool HideJoinGuide3 { get; set; }   // the number goes up when the steps change, so they show again
-    public bool HideHostGuide3 { get; set; }
 
     public static Settings Load()
     {
