@@ -108,7 +108,7 @@ public static class VoiceAddress
         {
             Hosts.Clear(Mark);
             Hosts.PutBackAtNextStart(null);
-            Certificate.ForgetForPc(Certificate.ForVoice);
+            Certificate.ForgetForPc(Name);
             _in = false;
         }
     }

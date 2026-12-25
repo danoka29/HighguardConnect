@@ -1,5 +1,5 @@
-// The window: a Join tab and a Host tab. Each shows a checklist of what the PC needs (Checks.cs): the app fixes what it
-// can, and says what the player does themselves.
+// The window: a Join tab, and a Host tab where the hosting part is there. Each shows a checklist of what the PC needs
+// (Checks.cs): the app fixes what it can, and says what the player does themselves.
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -46,8 +46,10 @@ public sealed class MainWindow : Form
 
     List<Check> _joinList = new(), _hostList = new();
     readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
+    // Only shown while the app updates itself, or when it can't.
+    readonly LinkLabel _newer = new() { Dock = DockStyle.Top, Height = 34, Padding = new Padding(14, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.LemonChiffon, Visible = false };
 
-    public MainWindow()
+    public MainWindow(bool stay)
     {
         Text = "Highguard Connect";
         Width = 780;
@@ -57,14 +59,41 @@ public sealed class MainWindow : Form
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 10f);
         _tabs.TabPages.Add(JoinPage());
-        _tabs.TabPages.Add(HostPage());
-        if (_host != null) _tabs.SelectedIndex = 1;
+        if (_host != null)
+        {
+            _tabs.TabPages.Add(HostPage());
+            _tabs.SelectedIndex = 1;
+        }
         _tabs.SelectedIndexChanged += async (_, _) => await ShowGuideAndCheck();
         Controls.Add(_tabs);
+        Controls.Add(_newer);
+        _newer.LinkClicked += (_, _) => Updates.Download();
         FormClosing += (_, _) => { if (!_attached) StopHosting(); };
         _othersPoll.Tick += async (_, _) => { if (_tabs.SelectedIndex == 0 && WindowState != FormWindowState.Minimized) await ShowOthers(); };
         _othersPoll.Start();
+        Shown += async (_, _) => await Update(stay);
         Shown += async (_, _) => await ShowGuideAndCheck();
+    }
+
+    bool _used;   // something was pressed: the app doesn't restart by itself any more
+
+    /// <summary>Gets a newer version and changes to it. Where the app can't do that itself it shows a link instead.</summary>
+    async Task Update(bool stay)
+    {
+        if (await Updates.Newer() is not { } release) return;
+        const string link = "Download it";
+        _newer.Text = $"Updating to version {release.Version}...";
+        _newer.LinkArea = new LinkArea(0, 0);
+        Height += _newer.Height;
+        _newer.Visible = true;
+        if (!stay && await Updates.Get(release, percent => _newer.Text = $"Updating to version {release.Version}... {percent}%"))
+        {
+            if (!_used && !Hosting && Updates.HandOver()) Application.Exit();
+            else _newer.Text = $"Version {release.Version} opens next time.";
+            return;
+        }
+        _newer.Text = $"Version {release.Version} is out. {link}";
+        _newer.LinkArea = new LinkArea(_newer.Text.Length - link.Length, link.Length);
     }
 
     async Task ShowGuideAndCheck()
@@ -184,7 +213,7 @@ public sealed class MainWindow : Form
     async Task FindHosts()
     {
         Say(_joinStatus, "Looking for hosts...");
-        // While this PC hosts, its own lobby is listed too (the host joins it like a friend).
+        // While this PC hosts, its own lobby is listed too (the host joins it like any other player).
         var own = Hosting ? _myAddress.Text.Trim() : null;
         var found = await HostFinder.Find(own ?? _settings.HostAddress, includeSelf: own != null);
         var typed = TypedHost();
@@ -278,7 +307,7 @@ public sealed class MainWindow : Form
             : VoiceAddress.Keep() ? " Voice chat is on." : " Voice chat is off: Windows wasn't allowed to set it up.";
         var how = Game.HowItStarts();
         Game.Start();
-        Say(_joinStatus, $"Starting Highguard {how} as {name}.{voice} Everyone here is in the game's friends list: invite them to your party, or just press Play.");
+        Say(_joinStatus, $"Starting Highguard {how} as {name}.{voice} In the game you can invite the others to your party, or just press Play.");
     }
 
     /// <summary>Highguard installed where the app can't find it through Steam: the player shows the app its folder.
@@ -317,11 +346,6 @@ public sealed class MainWindow : Form
     TabPage HostPage()
     {
         var page = new TabPage("Host");
-        if (_host == null)
-        {
-            page.Controls.Add(Column(Words("This copy of the app has no hosting part. Friends use the Join tab.")));
-            return page;
-        }
         // The server copy is one the player points the app at. To play too they join their own lobby in the Join tab.
         var serverCopy = new Label { AutoSize = false, Width = 420, Height = 28, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
         var choose = new Button { Text = "Choose...", AutoSize = true };
@@ -400,7 +424,7 @@ public sealed class MainWindow : Form
         var info = new ProcessStartInfo(host.Lobby) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = host.LobbyRoot };
         // --serve: it starts itself again if it ever ends by itself.
         foreach (var a in new[] { "--serve", "--root", host.LobbyRoot, "--public-host", address }) info.ArgumentList.Add(a);
-        if (Steam.Account() is { } me) { info.ArgumentList.Add("--host-name"); info.ArgumentList.Add(me.Name); }   // friends see who hosts
+        if (Steam.Account() is { } me) { info.ArgumentList.Add("--host-name"); info.ArgumentList.Add(me.Name); }   // shown to the others
         info.Environment["HGS_BOTS"] = _bots.Value.ToString();
         File.WriteAllText(Path.Combine(host.LobbyRoot, "guests.seats"), "{}");
         _lobby = Process.Start(info);
@@ -477,6 +501,7 @@ public sealed class MainWindow : Form
 
     async Task Run(Button button, Label status, Func<Task> work)
     {
+        _used = true;
         button.Enabled = false;
         try { await work(); }
         catch (UserError e) { Say(status, e.Message); }
@@ -493,10 +518,9 @@ public static class Guide
     public static readonly Text Join = new("Before you join",
         "1. Install Steam and Highguard, and sign in to Steam.\r\n" +
         "2. Install Tailscale (tailscale.com/download) and sign in.\r\n" +
-        "3. Accept the invite link your friend sends you.\r\n" +
+        "3. Accept the host's invite link.\r\n" +
         "4. Press Set up, and say Yes when Windows asks.\r\n" +
-        "5. Pick your friend under Host and press Play. In the game, everyone who plays here is in your friends list: " +
-        "invite them to your party, or just press Play.\r\n" +
+        "5. Pick the host and press Play. In the game you can invite the others to your party, or just press Play.\r\n" +
         "6. Voice chat is the game's own, push to talk. Windows asks once each time you play to set it up, and it undoes itself when " +
         "you close the game. Don't want it? Set Preferred Voice Chat to None in the game's settings.\r\n\r\n" +
         "Highguard is installed but not found? Press Game folder.\r\n" +
@@ -504,7 +528,7 @@ public static class Guide
 
     public static readonly Text Host = new("Before you host",
         "1. Install Tailscale (tailscale.com/download) and sign in.\r\n" +
-        "2. On login.tailscale.com/admin/machines, click ... next to this PC, then Share..., and send each friend the link. " +
+        "2. On login.tailscale.com/admin/machines, click ... next to this PC, then Share..., and send each player the link. " +
         "They can reach this PC and nothing else of yours.\r\n" +
         "3. Press Choose... and pick the server copy's folder (it is not part of this app).\r\n" +
         "4. Press Set up, and say Yes when Windows asks.\r\n" +

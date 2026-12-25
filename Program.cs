@@ -1,9 +1,10 @@
-// Highguard Connect: play Highguard on a friend's server.
+// Highguard Connect: join or host a private Highguard server.
 //
 //   Join  gets this PC ready (trusts the host's certificate, points the game's two server names at the host), tells the
 //         host your Steam name and starts Highguard through Steam. Nothing in the game is changed or added.
 //         Voice chat's address leads to the host only while the game runs (VoiceAddress.cs).
-//   Host  opens a lobby to friends and lets them through Windows' firewall. Needs the hosting part (the host folder).
+//   Host  opens a lobby to other players and lets them through Windows' firewall. Needs the hosting part (the host
+//         folder).
 //
 // Command line: whoami | find [ADDRESS] | game [FOLDER] | cpp-files [FOLDER] | check [ADDRESS] | check-host |
 // server-copy FOLDER, and --admin ... for what the window asks Windows to run as administrator (Admin below).
@@ -36,6 +37,7 @@ public static class Program
     public static int Main(string[] args)
     {
         if (args.Length >= 2 && args[0] == "--admin") return Admin(args[1], args[2..]);
+        if (args.Length == 3 && args[0] == "--replace") { Updates.Replace(args[1], int.Parse(args[2])); return 0; }
         if (args.Length >= 1 && args[0] == "whoami")
         {
             Console.WriteLine(Steam.Account() is { } a ? $"Steam on this PC is signed in as {a.Name}" : "no Steam account found on this PC");
@@ -81,14 +83,17 @@ public static class Program
             foreach (var c in checks) Console.WriteLine($"{(c.Ok ? "OK " : "-- ")} {c.Text}{(c.Ok || c.Fix == null ? "" : "  [the app can fix this]")}");
             return checks.All(c => c.Ok) ? 0 : 1;
         }
+        // A newer version that was downloaded before takes over now (--stay: it just tried and couldn't).
+        var stay = args is ["--stay"];
+        if (!stay && Updates.HandOver()) return 0;
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainWindow());
+        Application.Run(new MainWindow(stay));
         return 0;
     }
 
     // ------------------------------------------------------------------ run as administrator
 
-    /// <summary>What needs an administrator: the hosts file (friends) and the firewall rules (the host).</summary>
+    /// <summary>What needs an administrator: the hosts file and certificate (to join), the firewall rules (to host).</summary>
     static int Admin(string what, string[] more)
     {
         try
@@ -106,7 +111,7 @@ public static class Program
                 case "undo":
                     VoiceAddress.TakeBack();
                     Hosts.Clear(Marker);
-                    Certificate.ForgetForPc(Certificate.ForGame);
+                    Certificate.ForgetForPc(ServiceNames);
                     break;
                 default: return 2;
             }
@@ -229,7 +234,7 @@ public static class Firewall
     public static void Allow()
     {
         var script = string.Join("; ",
-            "Remove-NetFirewallRule -DisplayName 'Highguard friends lobby','Highguard friends matches','Highguard Connect lobby','Highguard Connect matches' -ErrorAction SilentlyContinue",
+            "Remove-NetFirewallRule -DisplayName 'Highguard Connect lobby','Highguard Connect matches' -ErrorAction SilentlyContinue",
             "New-NetFirewallRule -DisplayName 'Highguard Connect lobby' -Direction Inbound -Protocol TCP -LocalPort 17350,443 -RemoteAddress 100.64.0.0/10,26.0.0.0/8,LocalSubnet -Description 'tailscale radmin lan' -Action Allow -Profile Any | Out-Null",
             "New-NetFirewallRule -DisplayName 'Highguard Connect matches' -Direction Inbound -Protocol UDP -LocalPort 7777-7787 -RemoteAddress 100.64.0.0/10,26.0.0.0/8,LocalSubnet -Description 'tailscale radmin lan' -Action Allow -Profile Any | Out-Null");
         using var p = Process.Start(new ProcessStartInfo("powershell", $"-NoProfile -Command \"{script}\"") { CreateNoWindow = true, UseShellExecute = false })!;
@@ -254,8 +259,6 @@ public static class Firewall
 /// <summary>The host's certificates, trusted by this PC.</summary>
 public static class Certificate
 {
-    public const string ForGame = "Highguard friends' host", ForVoice = "Highguard friends' host, voice chat";
-
     public static X509Certificate2 Parse(string pem) => X509Certificate2.CreateFromPem(pem);
 
     /// <summary>Whether a certificate is for these names only, and can't sign others. Nothing else is ever trusted,
@@ -280,11 +283,12 @@ public static class Certificate
         TrustForPc(cert);
     }
 
-    public static void ForgetForPc(string subject)
+    /// <summary>Removes the host's certificate for these names again.</summary>
+    public static void ForgetForPc(params string[] names)
     {
         using var store = new X509Store(StoreName.Root, StoreLocation.LocalMachine);
         store.Open(OpenFlags.ReadWrite);
-        foreach (var c in store.Certificates.Where(c => c.GetNameInfo(X509NameType.SimpleName, false) == subject).ToList()) store.Remove(c);
+        foreach (var c in store.Certificates.Where(c => IsFor(c, names)).ToList()) store.Remove(c);
     }
 }
 
@@ -436,7 +440,7 @@ public static class Lobby
     }
 }
 
-/// <summary>This PC's address for friends: its Tailscale one, else its Radmin VPN one, else its LAN one.</summary>
+/// <summary>This PC's address for other players: its Tailscale one, else its Radmin VPN one, else its LAN one.</summary>
 public static class Address
 {
     public static (string? Address, string Kind) Mine()

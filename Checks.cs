@@ -37,7 +37,7 @@ public static class Radmin
     public static void Download() => Process.Start(new ProcessStartInfo("https://www.radmin-vpn.com/") { UseShellExecute = true });
 }
 
-/// <summary>Tailscale: the network friends reach the host through. A PC that is connected has an address in
+/// <summary>Tailscale: the network players reach the host through. A PC that is connected has an address in
 /// 100.64.0.0/10 on the Tailscale adapter.</summary>
 public static class Tailscale
 {
@@ -306,7 +306,7 @@ public static class Checklist
                                                       : new Check(false, "Windows is missing files the game needs (Microsoft Visual C++)", CppFiles.Install);
     }
 
-    /// <summary>The network between friends and the host: Tailscale, or Radmin VPN.</summary>
+    /// <summary>The network between the players and the host: Tailscale, or Radmin VPN.</summary>
     static IEnumerable<Check> Network()
     {
         if (Tailscale.Address() is { } tailnet) yield return new Check(true, $"Connected through Tailscale ({tailnet})");
@@ -319,7 +319,7 @@ public static class Checklist
     public static async Task<List<Check>> ForJoining(string? hostAddress, string? typedName = null)
     {
         var checks = Playing(typedName).Concat(Network()).ToList();
-        if (string.IsNullOrEmpty(hostAddress)) { checks.Add(new Check(false, "No host found (is your friend hosting, and is their PC shared with you?)")); return checks; }
+        if (string.IsNullOrEmpty(hostAddress)) { checks.Add(new Check(false, "No host found (is the host online, and is their PC shared with you?)")); return checks; }
         var lobby = await Lobby.Info(hostAddress) != null;
         checks.Add(lobby ? new Check(true, $"Found the host's lobby ({hostAddress})")
                          : new Check(false, $"{hostAddress} isn't hosting, or isn't shared with you"));
@@ -336,8 +336,8 @@ public static class Checklist
         checks.Add(host is { HasGame: true } ? new Check(true, "The server copy is on this PC")
                    : host != null ? new Check(false, "No server copy chosen yet")
                    : new Check(false, "The server copy isn't on this PC"));
-        checks.Add(Firewall.Present() ? new Check(true, "Friends can get through the firewall")
-                                      : new Check(false, "Friends can't get through the firewall yet", AllowFirewall));
+        checks.Add(Firewall.Present() ? new Check(true, "Players can connect through the firewall")
+                                      : new Check(false, "Players can't connect through the firewall yet", AllowFirewall));
         return Task.FromResult(checks);
     }
 
