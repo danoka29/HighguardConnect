@@ -1,0 +1,359 @@
+// What a player's PC needs, checked one by one, with what the app can do about each.
+using System.Diagnostics;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace HighguardLauncher;
+
+/// <summary>One line of the checklist: whether it holds, what to show, and the fix (null: the player's to do).</summary>
+public sealed record Check(bool Ok, string Text, Func<Task>? Fix = null);
+
+public static class Radmin
+{
+    static readonly string[] Folders =
+    {
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Radmin VPN"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Radmin VPN"),
+    };
+
+    public static string? App() => Folders.Select(f => Path.Combine(f, "RvRvpnGui.exe")).FirstOrDefault(File.Exists);
+
+    /// <summary>This PC's address in a Radmin VPN network (26.x.x.x on its adapter, which is up only in a network).</summary>
+    public static string? Address()
+    {
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up))
+        {
+            if (!nic.Name.Contains("Radmin", StringComparison.OrdinalIgnoreCase) && !nic.Description.Contains("Radmin", StringComparison.OrdinalIgnoreCase)) continue;
+            var address = nic.GetIPProperties().UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork)?.Address.ToString();
+            if (address != null && !address.StartsWith("169.254.")) return address;
+        }
+        return null;
+    }
+
+    public static void Open() { if (App() is { } app) Process.Start(new ProcessStartInfo(app) { UseShellExecute = true }); }
+
+    public static void Download() => Process.Start(new ProcessStartInfo("https://www.radmin-vpn.com/") { UseShellExecute = true });
+}
+
+/// <summary>Tailscale: the network friends reach the host through. A PC that is connected has an address in
+/// 100.64.0.0/10 on the Tailscale adapter.</summary>
+public static class Tailscale
+{
+    static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale");
+
+    public static string? App() => File.Exists(Path.Combine(Folder, "tailscale-ipn.exe")) ? Path.Combine(Folder, "tailscale-ipn.exe") : null;
+
+    public static bool InRange(System.Net.IPAddress address)
+    {
+        var b = address.GetAddressBytes();
+        return b.Length == 4 && b[0] == 100 && (b[1] & 0xc0) == 64;   // 100.64.0.0/10
+    }
+
+    /// <summary>This PC's Tailscale address (100.x.y.z), when Tailscale is connected.</summary>
+    public static string? Address()
+    {
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up))
+            foreach (var a in nic.GetIPProperties().UnicastAddresses.Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork))
+                if (InRange(a.Address) && (nic.Name.Contains("Tailscale", StringComparison.OrdinalIgnoreCase) ||
+                                           nic.Description.Contains("Tailscale", StringComparison.OrdinalIgnoreCase)))
+                    return a.Address.ToString();
+        return null;
+    }
+
+    public static void Open() { if (App() is { } app) Process.Start(new ProcessStartInfo(app) { UseShellExecute = true }); }
+
+    public static void Download() => Process.Start(new ProcessStartInfo("https://tailscale.com/download/windows") { UseShellExecute = true });
+}
+
+/// <summary>A lobby found on the network: its address and who hosts it.</summary>
+public sealed record FoundHost(string Address, string Host, int Online);
+
+/// <summary>Finding the host without typing an address: the machines this PC knows on Tailscale (its peers, which
+/// include PCs shared with it) and on Radmin VPN (its neighbours on the Radmin adapter), each asked for a lobby.</summary>
+public static class HostFinder
+{
+    static IEnumerable<string> TailscalePeers()
+    {
+        var cli = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe");
+        if (!File.Exists(cli)) yield break;
+        string output;
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(cli, "status --json") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+            output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(5000);
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { yield break; }
+        System.Text.Json.Nodes.JsonNode? status = null;
+        try { status = System.Text.Json.Nodes.JsonNode.Parse(output); } catch (System.Text.Json.JsonException) { }
+        if (status?["Peer"] is not System.Text.Json.Nodes.JsonObject peers) yield break;
+        foreach (var (_, peer) in peers)
+            if (peer?["TailscaleIPs"] is System.Text.Json.Nodes.JsonArray ips)
+                foreach (var ip in ips)
+                    if (ip?.ToString() is { } text && System.Net.IPAddress.TryParse(text, out var a) && Tailscale.InRange(a)) yield return text;
+    }
+
+    static IEnumerable<string> RadminNeighbours()
+    {
+        string output;
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo("powershell", "-NoProfile -Command \"Get-NetNeighbor -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -like '26.*' -and $_.State -ne 'Unreachable' -and $_.State -ne 'Permanent' } | ForEach-Object { $_.IPAddress }\"")
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+            output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(8000);
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { yield break; }
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) yield return line;
+    }
+
+    /// <summary>Every lobby that answers on the machines this PC knows (and the last host used), best first.</summary>
+    public static async Task<List<FoundHost>> Find(string? lastUsed, bool includeSelf = false)
+    {
+        var mine = new HashSet<string> { Tailscale.Address() ?? "", Radmin.Address() ?? "" };
+        var candidates = TailscalePeers().Concat(RadminNeighbours()).Prepend(lastUsed ?? "")
+            .Where(a => a.Length > 0 && (includeSelf && a == lastUsed || !mine.Contains(a)) && !a.EndsWith(".255") && a != "26.0.0.1").Distinct().Take(64).ToList();
+        var answers = await Task.WhenAll(candidates.Select(async a => (a, info: await Lobby.Info(a))));
+        return answers.Where(x => x.info?["lobby"]?.ToString() == "highguard-v2")
+            .Select(x => new FoundHost(x.a, x.info!["host"]?.ToString() is { Length: > 0 } h ? h : "someone", (int?)x.info!["online"] ?? 0))
+            .ToList();
+    }
+}
+
+public static class Game
+{
+    /// <summary>Whether voice chat is on in the game's settings: it is, unless None was chosen under "Preferred Voice
+    /// Chat". When it is off, nothing is set up for it.</summary>
+    public static bool WantsVoice()
+    {
+        var saved = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Highguard\Saved\SaveGames\SharedGameSettings.sav");
+        try { return !File.ReadAllText(saved, Encoding.Latin1).Contains("EVoiceChannelPreference::None"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }   // nothing saved yet: on
+    }
+
+    /// <summary>The game's folder as Steam installed it (its app manifest in one of Steam's library folders, and
+    /// the game's content in the folder that names), or null.</summary>
+    public static string? SteamFolder()
+    {
+        try
+        {
+            var steam = Steam.Folder()!;
+            var libraries = new List<string> { steam };
+            var vdf = Path.Combine(steam, "steamapps", "libraryfolders.vdf");
+            if (File.Exists(vdf))
+                foreach (Match m in Regex.Matches(File.ReadAllText(vdf), @"""path""\s+""([^""]+)""")) libraries.Add(m.Groups[1].Value.Replace(@"\\", @"\"));
+            // A manifest alone is not a game.
+            foreach (var library in libraries)
+            {
+                var acf = Path.Combine(library, "steamapps", $"appmanifest_{Program.SteamAppId}.acf");
+                if (!File.Exists(acf)) continue;
+                var dir = Regex.Match(File.ReadAllText(acf), @"""installdir""\s+""([^""]+)""").Groups[1].Value;
+                if (Usable(Path.Combine(library, "steamapps", "common", dir)) is { } folder && File.Exists(Path.Combine(folder, Launcher))) return folder;
+            }
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
+    /// <summary>The Easy Anti-Cheat launcher, which Steam starts the game with, and the game's program itself.</summary>
+    const string Launcher = "start_protected_game.exe", Client = @"Highguard\Binaries\Win64\HighguardClient-Win64-Shipping.exe";
+
+    /// <summary>What starts the game in this folder: its launcher, or the game's own program where there is none.</summary>
+    static string? Starter(string folder) => new[] { Launcher, Client }.Select(file => Path.Combine(folder, file)).FirstOrDefault(File.Exists);
+
+    /// <summary>The game's top folder: what starts it, and Highguard\Content\Paks with its .pak files.</summary>
+    static bool Holds(DirectoryInfo folder)
+    {
+        var paks = Path.Combine(folder.FullName, "Highguard", "Content", "Paks");
+        return Starter(folder.FullName) != null && Directory.Exists(paks) && Directory.EnumerateFiles(paks, "*.pak").Any();
+    }
+
+    /// <summary>The game's top folder at or near the one a player chose: that folder, one above it (Highguard\Binaries\Win64
+    /// was picked), or one at most two below it.</summary>
+    public static string? Usable(string? chosen)
+    {
+        if (string.IsNullOrWhiteSpace(chosen)) return null;
+        try
+        {
+            var start = new DirectoryInfo(chosen.Trim().Trim('"'));
+            var up = new List<DirectoryInfo> { start };
+            while (up[^1].Parent is { } parent && up.Count < 6) up.Add(parent);
+            var twoBelow = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1 };
+            return (up.FirstOrDefault(Holds) ?? start.EnumerateDirectories("*", twoBelow).FirstOrDefault(Holds))?.FullName;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException) { return null; }
+    }
+
+    /// <summary>The folder the player chose with Game folder, when it still holds the game.</summary>
+    public static string? ChosenFolder() => Usable(Settings.Load().GameFolder);
+
+    /// <summary>Where the game is: Steam's install first, else the folder the player chose.</summary>
+    public static string? Folder() => SteamFolder() ?? ChosenFolder();
+
+    public static bool Installed() => Folder() != null;
+
+    /// <summary>Whether Steam knows this folder as Highguard's install (in a library's steamapps\common, with the
+    /// game's app manifest in that library): then the game is started through Steam.</summary>
+    static bool SteamKnows(string folder)
+    {
+        var common = Directory.GetParent(folder);
+        var steamapps = common?.Parent;
+        return common != null && steamapps != null && common.Name.Equals("common", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(steamapps.FullName, $"appmanifest_{Program.SteamAppId}.acf"));
+    }
+
+    /// <summary>How Play starts the game, for the status line.</summary>
+    public static string HowItStarts()
+    {
+        var folder = Folder();
+        return folder == null || SteamFolder() != null || SteamKnows(folder) ? "through Steam" : $"from {folder}";
+    }
+
+    /// <summary>Starts the game: through Steam when Steam has it installed, else from the chosen folder the way Steam
+    /// does it (its launcher, with the game's Steam app ID in the environment). Steam has to run, signed in to an account
+    /// that owns the game. Nothing in the folder is changed.</summary>
+    public static void Start()
+    {
+        var folder = Folder();
+        if (folder == null || SteamFolder() != null || SteamKnows(folder))
+        {
+            Steam.StartGame();
+            return;
+        }
+        var start = new ProcessStartInfo(Starter(folder)!) { WorkingDirectory = folder, UseShellExecute = false };
+        start.Environment["SteamAppId"] = Program.SteamAppId;
+        start.Environment["SteamGameId"] = Program.SteamAppId;
+        Process.Start(start);
+    }
+
+    public static void Install() => Process.Start(new ProcessStartInfo($"steam://install/{Program.SteamAppId}") { UseShellExecute = true });
+}
+
+/// <summary>An error whose text is shown to the player as it is.</summary>
+public sealed class UserError(string message) : Exception(message);
+
+/// <summary>Microsoft's C++ files, which the game needs. Where one is missing, broken or a 32-bit one, Windows stops the
+/// game as it starts ("The application was unable to start correctly (0xc000007b)").</summary>
+public static class CppFiles
+{
+    static readonly string[] Files = { "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_atomic_wait.dll" };
+
+    /// <summary>The ones that can't be loaded from Windows' own folder.</summary>
+    public static List<string> Broken(string? folder = null) => Files.Where(file =>
+    {
+        if (!System.Runtime.InteropServices.NativeLibrary.TryLoad(Path.Combine(folder ?? Environment.SystemDirectory, file), out var loaded)) return true;
+        System.Runtime.InteropServices.NativeLibrary.Free(loaded);
+        return false;
+    }).ToList();
+
+    /// <summary>The installer the game brings along (Windows asks for permission); where that is not enough, Microsoft's own.</summary>
+    public static async Task Install()
+    {
+        var own = Game.Folder() is { } folder ? Path.Combine(folder, @"Engine\Extras\Redist\en-us\UEPrereqSetup_x64.exe") : "";
+        foreach (var how in new[] { "/install", "/repair" })
+        {
+            if (!File.Exists(own)) break;
+            try
+            {
+                using var installer = Process.Start(new ProcessStartInfo(own, $"{how} /passive /norestart") { UseShellExecute = true });
+                if (installer != null) await installer.WaitForExitAsync();
+            }
+            catch (System.ComponentModel.Win32Exception) { break; }   // not allowed
+            if (Broken().Count == 0) return;
+        }
+        Process.Start(new ProcessStartInfo("https://aka.ms/vs/17/release/vc_redist.x64.exe") { UseShellExecute = true });
+        throw new UserError("Run the file your browser just got from Microsoft (vc_redist.x64.exe), restart the PC, then press Play again.");
+    }
+}
+
+public static class Checklist
+{
+    public static async Task StartSteam()
+    {
+        if (Steam.Running()) return;
+        var exe = Path.Combine(Steam.Folder()!, "steam.exe");
+        if (!File.Exists(exe)) return;
+        Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+        for (var i = 0; i < 30 && !Steam.Running(); ++i) await Task.Delay(1000);
+    }
+
+    static Task Do(Action action) { action(); return Task.CompletedTask; }
+
+    /// <summary>The name a player typed is used when the app finds no Steam account (2 to 32 characters).</summary>
+    public static bool UsableName(string? name) => name?.Trim().Length is >= 2 and <= 32;
+
+    /// <summary>What it takes to play: Steam with an account in it, running, and the game.</summary>
+    static IEnumerable<Check> Playing(string? typedName)
+    {
+        var steamInstalled = File.Exists(Path.Combine(Steam.Folder()!, "steam.exe"));
+        yield return steamInstalled ? new Check(true, "Steam is installed") : new Check(false, "Steam isn't installed (store.steampowered.com)");
+        if (Steam.Account() is { } account) yield return new Check(true, $"Signed in to Steam as {account.Name}");
+        else if (UsableName(typedName)) yield return new Check(true, $"Playing as {typedName!.Trim()} (the app can't see your Steam account)");
+        else if (typedName == null) yield return new Check(false, $"Sign in to Steam ({Steam.Why})");
+        else yield return new Check(false, $"Type your name above (no Steam account seen: {Steam.Why})");
+        yield return Steam.Running() ? new Check(true, "Steam is running") : new Check(false, "Steam isn't running", StartSteam);
+        // Where Steam keeps it, else the folder the player chose with Game folder.
+        if (Game.SteamFolder() != null) yield return new Check(true, "Highguard is installed");
+        else if (Game.ChosenFolder() is { } chosen) yield return new Check(true, $"Highguard is installed (the folder you chose: {chosen})");
+        else if (Settings.Load().GameFolder is { Length: > 0 } gone)
+            yield return new Check(false, $"Highguard isn't in the folder you chose: {gone}");
+        else yield return new Check(false, "Highguard isn't installed, or not where Steam says (Game folder)",
+                                    () => Do(Game.Install));
+        if (Game.Installed())
+            yield return CppFiles.Broken().Count == 0 ? new Check(true, "Windows has the C++ files the game needs")
+                                                      : new Check(false, "Windows is missing files the game needs (Microsoft Visual C++)", CppFiles.Install);
+    }
+
+    /// <summary>The network between friends and the host: Tailscale, or Radmin VPN.</summary>
+    static IEnumerable<Check> Network()
+    {
+        if (Tailscale.Address() is { } tailnet) yield return new Check(true, $"Connected through Tailscale ({tailnet})");
+        else if (Radmin.Address() is { } radmin) yield return new Check(true, $"Connected through Radmin VPN ({radmin})");
+        else if (Tailscale.App() == null) yield return new Check(false, "Tailscale isn't installed", () => Do(Tailscale.Download));
+        else yield return new Check(false, "Tailscale isn't connected (sign in to it)", () => Do(Tailscale.Open));
+    }
+
+    /// <summary>To join: what it takes to play, then the way to the host.</summary>
+    public static async Task<List<Check>> ForJoining(string? hostAddress, string? typedName = null)
+    {
+        var checks = Playing(typedName).Concat(Network()).ToList();
+        if (string.IsNullOrEmpty(hostAddress)) { checks.Add(new Check(false, "No host found (is your friend hosting, and is their PC shared with you?)")); return checks; }
+        var lobby = await Lobby.Info(hostAddress) != null;
+        checks.Add(lobby ? new Check(true, $"Found the host's lobby ({hostAddress})")
+                         : new Check(false, $"{hostAddress} isn't hosting, or isn't shared with you"));
+        var set = Hosts.Ours() == hostAddress && await Lobby.GameReaches();
+        checks.Add(set ? new Check(true, "This PC is set up to join")
+                       : new Check(false, "This PC isn't set up yet", lobby ? () => Prepare(hostAddress) : null));
+        return checks;
+    }
+
+    /// <summary>The host's PC: the network, the server copy and the firewall. Hosting needs no Steam.</summary>
+    public static Task<List<Check>> ForHosting(HostSetup? host)
+    {
+        var checks = Network().ToList();
+        checks.Add(host is { HasGame: true } ? new Check(true, "The server copy is on this PC")
+                   : host != null ? new Check(false, "No server copy chosen yet")
+                   : new Check(false, "The server copy isn't on this PC"));
+        checks.Add(Firewall.Present() ? new Check(true, "Friends can get through the firewall")
+                                      : new Check(false, "Friends can't get through the firewall yet", AllowFirewall));
+        return Task.FromResult(checks);
+    }
+
+    /// <summary>Gets this PC ready to join, in one administrator run. With voice chat on, that run then stays for it
+    /// (VoiceAddress.cs).</summary>
+    static async Task Prepare(string hostAddress)
+    {
+        var pem = await Lobby.CertificatePem(hostAddress) ?? throw new InvalidOperationException("the host's lobby gave no certificate");
+        var file = Path.Combine(Path.GetTempPath(), "highguard-connect-host.crt");
+        await File.WriteAllTextAsync(file, pem);
+        if (!(Game.WantsVoice() ? VoiceAddress.Keep(hostAddress, file) : Program.AsAdmin("prepare", hostAddress, file))) throw new InvalidOperationException("Windows was not allowed to set this PC up");
+    }
+
+    static Task AllowFirewall()
+    {
+        if (!Program.AsAdmin("firewall")) throw new InvalidOperationException("the firewall rules were not added");
+        return Task.CompletedTask;
+    }
+}

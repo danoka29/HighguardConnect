@@ -1,0 +1,30 @@
+# Builds the exe from this code and puts it on the releases page, for every version tag (v1.0, v1.1, ...).
+name: Build
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: >
+          dotnet publish -c Release -r win-x64 --self-contained true -o out
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          "-p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          git fetch --force origin "+refs/tags/${tag}:refs/tags/${tag}"
+          gh release create $tag out/HighguardConnect.exe --verify-tag --title "Highguard Connect $($tag.TrimStart('v'))" --notes-from-tag
