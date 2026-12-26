@@ -48,6 +48,8 @@ public sealed partial class MainWindow : Window
     static readonly IBrush BrushMutedBar = new SolidColorBrush(Color.Parse("#55505E"));
     static readonly IBrush BrushAlertRowBg = new SolidColorBrush(Color.Parse("#D81D1216"));
     static readonly IBrush BrushAlertRowBorder = new SolidColorBrush(Color.Parse("#592328"));
+    static readonly IBrush BrushWarnRowBg = new SolidColorBrush(Color.Parse("#D81F1A10"));
+    static readonly IBrush BrushWarnRowBorder = new SolidColorBrush(Color.Parse("#6B5322"));
     static readonly IBrush BrushOkRowBg = new SolidColorBrush(Color.Parse("#9014171A"));
     static readonly IBrush BrushOkRowBorder = new SolidColorBrush(Color.Parse("#252B28"));
 
@@ -73,7 +75,7 @@ public sealed partial class MainWindow : Window
         {
             _ = CheckForUpdate();
             await RefreshAll(find: true);
-            if (_checks.Any(c => !c.Ok) && !_settings.HideJoinGuide3)
+            if (_checks.Any(c => !c.Ok && !c.Warning) && !_settings.HideJoinGuide3)
                 ShowGuideOverlay();
         };
     }
@@ -229,27 +231,46 @@ public sealed partial class MainWindow : Window
         _checks = await Checklist.ForJoining(CurrentAddress(), CustomNameBox.Text ?? "");
         RenderChecklist();
 
-        var missing = _checks.Where(c => !c.Ok).ToList();
-        var fixable = missing.Any(c => c.Fix != null);
+        var blocking = _checks.Where(c => !c.Ok && !c.Warning).ToList();
+        var warnings = _checks.Where(c => !c.Ok && c.Warning).ToList();
+        var fixable = blocking.Any(c => c.Fix != null);
         SetupButton.IsVisible = fixable;
-        SetupBadgeDot.IsVisible = missing.Count > 0;
-        SetupBadgeDot.Fill = fixable ? BrushAmber : BrushRed;
+        SetupBadgeDot.IsVisible = blocking.Count > 0 || warnings.Count > 0;
+        SetupBadgeDot.Fill = blocking.Count > 0 ? (fixable ? BrushAmber : BrushRed) : BrushAmber;
 
         var gameMissing = !Game.Installed();
         QuickFolderBtn.IsVisible = gameMissing;
         AlertFolderBtn.IsVisible = gameMissing;
+        AlertVerifyBtn.IsVisible = blocking.Count == 0 && warnings.Any(w => w.Fix != null);
 
-        if (missing.Count > 0)
+        if (blocking.Count > 0)
         {
             AlertBanner.IsVisible = true;
-            var summary = Regex.Replace(missing[0].Text, @"\s*\(\d{1,3}(\.\d{1,3}){3}\)", "");
-            AlertSummaryText.Text = missing.Count == 1
-                ? summary
-                : $"{summary}  (+{missing.Count - 1} more in Setup)";
+            AlertBanner.Background = BrushAlertRowBg;
+            AlertBanner.BorderBrush = BrushAlertRowBorder;
+            AlertAccentBar.Background = BrushRed;
+            AlertIconText.Text = "✕";
+            AlertIconText.Foreground = BrushRed;
+            var summary = Regex.Replace(blocking[0].Text, @"\s*\(\d{1,3}(\.\d{1,3}){3}\)", "");
+            var extra = blocking.Count - 1 + warnings.Count;
+            AlertSummaryText.Text = extra == 0 ? summary : $"{summary}  (+{extra} more in Setup)";
+            ToolTip.SetTip(AlertSummaryText, blocking[0].Text);
+        }
+        else if (warnings.Count > 0)
+        {
+            AlertBanner.IsVisible = true;
+            AlertBanner.Background = BrushWarnRowBg;
+            AlertBanner.BorderBrush = BrushWarnRowBorder;
+            AlertAccentBar.Background = BrushAmber;
+            AlertIconText.Text = "⚠";
+            AlertIconText.Foreground = BrushAmber;
+            AlertSummaryText.Text = warnings[0].Text;
+            ToolTip.SetTip(AlertSummaryText, warnings[0].Text);
         }
         else AlertBanner.IsVisible = false;
 
-        if (missing.Count == 0) SetStatus("Ready to play.", BrushGreen);
+        if (blocking.Count == 0 && warnings.Count == 0) SetStatus("Ready to play.", BrushGreen);
+        else if (blocking.Count == 0) SetStatus("Ready to play (modified game files detected — see warning above).", BrushAmber);
         else if (fixable) SetStatus("Press Set up to configure this PC.", BrushAmber);
         else SetStatus("Finish the steps in Setup, then press Refresh.", BrushRed);
 
@@ -259,13 +280,13 @@ public sealed partial class MainWindow : Window
     void RenderChecklist()
     {
         ChecklistStack.Children.Clear();
-        // Missing items first so blockers are always immediately visible without scrolling.
-        foreach (var check in _checks.OrderBy(c => c.Ok ? 1 : 0))
+        // Missing blockers first, then warnings, then passing checks.
+        foreach (var check in _checks.OrderBy(c => c.Ok ? 2 : c.Warning ? 1 : 0))
         {
             var row = new Border
             {
-                Background = check.Ok ? BrushOkRowBg : BrushAlertRowBg,
-                BorderBrush = check.Ok ? BrushOkRowBorder : BrushAlertRowBorder,
+                Background = check.Ok ? BrushOkRowBg : check.Warning ? BrushWarnRowBg : BrushAlertRowBg,
+                BorderBrush = check.Ok ? BrushOkRowBorder : check.Warning ? BrushWarnRowBorder : BrushAlertRowBorder,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(2),
                 Padding = new Thickness(10, 4),
@@ -273,10 +294,10 @@ public sealed partial class MainWindow : Window
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("18,*,Auto") };
             var mark = new TextBlock
             {
-                Text = check.Ok ? "✓" : "✕",
+                Text = check.Ok ? "✓" : check.Warning ? "⚠" : "✕",
                 FontSize = 11.5,
                 FontWeight = FontWeight.Bold,
-                Foreground = check.Ok ? BrushGreen : BrushRed,
+                Foreground = check.Ok ? BrushGreen : check.Warning ? BrushAmber : BrushRed,
                 VerticalAlignment = VerticalAlignment.Center,
             };
             var text = new TextBlock
@@ -295,17 +316,34 @@ public sealed partial class MainWindow : Window
 
             if (!check.Ok)
             {
-                var tag = new TextBlock
+                if (check.Warning && check.Fix != null)
                 {
-                    Text = check.Fix != null ? "SET UP FIXES" : "MANUAL",
-                    FontSize = 10,
-                    FontWeight = FontWeight.Bold,
-                    LetterSpacing = 1,
-                    Foreground = check.Fix != null ? BrushGold : BrushTextMuted,
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                Grid.SetColumn(tag, 2);
-                grid.Children.Add(tag);
+                    var verifyBtn = new Button
+                    {
+                        Content = "Verify in Steam",
+                        Padding = new Thickness(8, 2),
+                        FontSize = 11,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    };
+                    verifyBtn.Classes.Add("hg-secondary");
+                    verifyBtn.Click += async (_, _) => await RunAction(verifyBtn, check.Fix);
+                    Grid.SetColumn(verifyBtn, 2);
+                    grid.Children.Add(verifyBtn);
+                }
+                else
+                {
+                    var tag = new TextBlock
+                    {
+                        Text = check.Warning ? "WARNING" : check.Fix != null ? "SET UP FIXES" : "MANUAL",
+                        FontSize = 10,
+                        FontWeight = FontWeight.Bold,
+                        LetterSpacing = 1,
+                        Foreground = check.Warning ? BrushAmber : check.Fix != null ? BrushGold : BrushTextMuted,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    };
+                    Grid.SetColumn(tag, 2);
+                    grid.Children.Add(tag);
+                }
             }
             row.Child = grid;
             ChecklistStack.Children.Add(row);
@@ -334,6 +372,7 @@ public sealed partial class MainWindow : Window
             LobbyHeadlineText.Text = "SERVER OFFLINE";
             LobbyHeadlineText.Foreground = BrushTextSecondary;
             LobbySubHeadlineText.Text = "";
+            NoticeBanner.IsVisible = false;
             StatReadyPanel.IsVisible = StatMatchPanel.IsVisible = StatIdlePanel.IsVisible = false;
             MatchesSection.IsVisible = QueueSection.IsVisible = false;
             EmptyStateCard.IsVisible = true;
@@ -347,6 +386,9 @@ public sealed partial class MainWindow : Window
 
         var headline = Str(status, "headline");
         var detail = Str(status, "detail");
+        var notice = Str(status, "notice");
+        NoticeBanner.IsVisible = notice.Length > 0;
+        if (notice.Length > 0) NoticeBannerText.Text = notice;
 
         var matches = Each(status, "matches").Select(m => new MatchEntry(
             Str(m, "title"),
@@ -356,7 +398,7 @@ public sealed partial class MainWindow : Window
                 .ToList())).ToList();
 
         var people = Each(status, "people")
-            .Select(p => new LobbyPerson(Str(p, "name"), Str(p, "kind"), Str(p, "doing")))
+            .Select(p => new LobbyPerson(Str(p, "name"), Str(p, "kind"), Str(p, "doing"), (int?)p["minutes"] ?? -1))
             .OrderBy(p => p.Kind == "ready" ? 0 : p.Doing == "In the lobby" ? 1 : 2)
             .ToList();
 
@@ -388,7 +430,7 @@ public sealed partial class MainWindow : Window
         StatIdlePanel.IsVisible = idleCount > 0;
         StatIdleText.Text = $"{idleCount} Idle";
 
-        var sig = $"{matches.Count}|{string.Join(";", matches.Select(m => $"{m.Title}:{m.Stage}:{string.Join(",", m.Players.Select(p => p.Name + p.Left))}"))}|{string.Join(";", people.Select(p => $"{p.Name}:{p.Kind}:{p.Doing}"))}";
+        var sig = $"{matches.Count}|{string.Join(";", matches.Select(m => $"{m.Title}:{m.Stage}:{string.Join(",", m.Players.Select(p => p.Name + p.Left))}"))}|{string.Join(";", people.Select(p => $"{p.Name}:{p.Kind}:{p.Doing}:{p.Minutes}"))}";
         if (sig == _lastRosterSignature) return;
         _lastRosterSignature = sig;
 
@@ -505,7 +547,9 @@ public sealed partial class MainWindow : Window
     {
         bool ready = person.Kind == "ready";
         bool idle = !ready && person.Doing == "In the lobby";
-        var statusLabel = idle ? "Idle" : person.Doing;
+        var statusLabel = idle ? "Idle"
+                        : ready && person.Minutes >= 1 ? $"{person.Doing} · {person.Minutes}m"
+                        : person.Doing;
 
         var bg = ready ? BrushReadyBg : idle ? BrushIdleBg : BrushDimBg;
         var border = ready ? BrushReadyBorder : idle ? BrushIdleBorder : BrushDimBorder;
@@ -558,7 +602,7 @@ public sealed partial class MainWindow : Window
 
     sealed record MatchPlayer(string Name, bool Left);
     sealed record MatchEntry(string Title, string Stage, List<MatchPlayer> Players);
-    sealed record LobbyPerson(string Name, string Kind, string Doing);
+    sealed record LobbyPerson(string Name, string Kind, string Doing, int Minutes);
 
     // ------------------------------------------------------------------ actions
 
@@ -593,7 +637,7 @@ public sealed partial class MainWindow : Window
     async Task FixAll()
     {
         Remember();
-        foreach (var check in _checks.Where(c => !c.Ok && c.Fix != null))
+        foreach (var check in _checks.Where(c => !c.Ok && !c.Warning && c.Fix != null))
         {
             SetStatus("Setting up: " + check.Text, BrushAmber);
             await check.Fix!();
@@ -628,14 +672,15 @@ public sealed partial class MainWindow : Window
 
     async void OnRefreshClick(object? sender, RoutedEventArgs e) => await RunAction(RefreshTopBtn, () => RefreshAll(find: true));
     async void OnSetupClick(object? sender, RoutedEventArgs e) => await RunAction(SetupButton, FixAll);
+    async void OnVerifySteamClick(object? sender, RoutedEventArgs e) => await RunAction(AlertVerifyBtn, () => { Game.VerifyInSteam(); return Task.CompletedTask; });
 
     async void OnPlayClick(object? sender, RoutedEventArgs e) => await RunAction(PlayButton, async () =>
     {
         Remember();
         var address = CurrentAddress() ?? throw new UserError("Pick a server, or type its address in Setup.");
         await RefreshAll(find: false);
-        if (_checks.Any(c => !c.Ok)) await FixAll();
-        if (_checks.Any(c => !c.Ok))
+        if (_checks.Any(c => !c.Ok && !c.Warning)) await FixAll();
+        if (_checks.Any(c => !c.Ok && !c.Warning))
         {
             SetActiveTab(setup: true);
             throw new UserError("Not ready yet: finish the remaining items in Setup.");

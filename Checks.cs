@@ -2,13 +2,15 @@
 using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace HighguardLauncher;
 
-/// <summary>One line of the checklist: whether it holds, what to show, and the fix (null: the player's to do).</summary>
-public sealed record Check(bool Ok, string Text, Func<Task>? Fix = null);
+/// <summary>One line of the checklist: whether it holds, what to show, and the fix (null: the player's to do).
+/// A warning is shown prominently in the UI without blocking Play.</summary>
+public sealed record Check(bool Ok, string Text, Func<Task>? Fix = null, bool Warning = false);
 
 public static class Radmin
 {
@@ -229,6 +231,145 @@ public static class Game
     }
 
     public static void Install() => Process.Start(new ProcessStartInfo($"steam://install/{Program.SteamAppId}") { UseShellExecute = true });
+
+    public static void VerifyInSteam() => Process.Start(new ProcessStartInfo($"steam://validate/{Program.SteamAppId}") { UseShellExecute = true });
+}
+
+/// <summary>Checks whether the Highguard install folder has been modified by another launcher, patcher or mod
+/// (extra DLL/EXE/ASI files in the root or Win64 folder, a ~mods folder, or core game binaries whose official
+/// Authenticode signature is broken). Runs offline (~20 ms, no CRL network calls).</summary>
+public static class GameIntegrity
+{
+    static readonly HashSet<string> ExpectedRootBinaries = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "HighguardClient.exe",
+        "start_protected_game.exe",
+    };
+
+    static readonly HashSet<string> ExpectedWin64Binaries = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "HighguardClient-Win64-Shipping.exe",
+        "preloader.dll",
+        "runtime.dll",
+        "vivoxsdk.dll",
+    };
+
+    static readonly string[] SignedCoreFiles =
+    {
+        "HighguardClient.exe",
+        "start_protected_game.exe",
+        @"Highguard\Binaries\Win64\HighguardClient-Win64-Shipping.exe",
+        @"Highguard\Binaries\Win64\preloader.dll",
+        @"Highguard\Binaries\Win64\runtime.dll",
+        @"Highguard\Binaries\Win64\vivoxsdk.dll",
+        @"Engine\Binaries\ThirdParty\Steamworks\Steamv157\Win64\steam_api64.dll",
+    };
+
+    static readonly string[] BinaryExtensions = { ".dll", ".exe", ".asi" };
+
+    public static List<string> FindIssues(string folder)
+    {
+        var issues = new List<string>();
+        try
+        {
+            void ScanExtra(string dir, HashSet<string> allowed)
+            {
+                if (!Directory.Exists(dir)) return;
+                foreach (var file in Directory.EnumerateFiles(dir))
+                {
+                    var ext = Path.GetExtension(file);
+                    if (!BinaryExtensions.Any(e => e.Equals(ext, StringComparison.OrdinalIgnoreCase))) continue;
+                    var name = Path.GetFileName(file);
+                    if (!allowed.Contains(name)) issues.Add(name);
+                }
+            }
+            ScanExtra(folder, ExpectedRootBinaries);
+            ScanExtra(Path.Combine(folder, @"Highguard\Binaries\Win64"), ExpectedWin64Binaries);
+
+            var modsDir = Path.Combine(folder, @"Highguard\Content\Paks\~mods");
+            if (Directory.Exists(modsDir) && Directory.EnumerateFileSystemEntries(modsDir).Any())
+                issues.Add("~mods");
+
+            foreach (var rel in SignedCoreFiles)
+            {
+                var full = Path.Combine(folder, rel);
+                if (!File.Exists(full)) continue;
+                if (!HasValidSignature(full)) issues.Add(Path.GetFileName(rel));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return issues.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct WinTrustFileInfo
+    {
+        public uint cbStruct;
+        public IntPtr pcwszFilePath;
+        public IntPtr hFile;
+        public IntPtr pgKnownSubject;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct WinTrustData
+    {
+        public uint cbStruct;
+        public IntPtr pPolicyCallbackData;
+        public IntPtr pSIPClientData;
+        public uint dwUIChoice;
+        public uint fdwRevocationChecks;
+        public uint dwUnionChoice;
+        public IntPtr pFile;
+        public uint dwStateAction;
+        public IntPtr hWVTStateData;
+        public IntPtr pwszURLReference;
+        public uint dwProvFlags;
+        public uint dwUIContext;
+        public IntPtr pSignatureSettings;
+    }
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = false, CharSet = CharSet.Unicode)]
+    static extern uint WinVerifyTrust(IntPtr hwnd, ref Guid pgActionID, ref WinTrustData pWVTData);
+
+    static bool HasValidSignature(string path)
+    {
+        const uint WtdUiNone = 2, WtdRevokeNone = 0, WtdChoiceFile = 1;
+        const uint WtdStateActionVerify = 1, WtdStateActionClose = 2;
+        const uint WtdRevocationCheckNone = 0x00000080, WtdCacheOnlyUrlRetrieval = 0x00001000;
+        var action = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+        var pathPtr = Marshal.StringToCoTaskMemUni(path);
+        var filePtr = IntPtr.Zero;
+        var data = new WinTrustData();
+        try
+        {
+            var fileInfo = new WinTrustFileInfo { cbStruct = (uint)Marshal.SizeOf<WinTrustFileInfo>(), pcwszFilePath = pathPtr };
+            filePtr = Marshal.AllocCoTaskMem(Marshal.SizeOf<WinTrustFileInfo>());
+            Marshal.StructureToPtr(fileInfo, filePtr, false);
+            data = new WinTrustData
+            {
+                cbStruct = (uint)Marshal.SizeOf<WinTrustData>(),
+                dwUIChoice = WtdUiNone,
+                fdwRevocationChecks = WtdRevokeNone,
+                dwUnionChoice = WtdChoiceFile,
+                pFile = filePtr,
+                dwStateAction = WtdStateActionVerify,
+                dwProvFlags = WtdRevocationCheckNone | WtdCacheOnlyUrlRetrieval,
+            };
+            var status = WinVerifyTrust(IntPtr.Zero, ref action, ref data);
+            return status == 0;
+        }
+        catch { return true; }
+        finally
+        {
+            if (data.hWVTStateData != IntPtr.Zero)
+            {
+                data.dwStateAction = WtdStateActionClose;
+                try { WinVerifyTrust(IntPtr.Zero, ref action, ref data); } catch { }
+            }
+            if (filePtr != IntPtr.Zero) Marshal.FreeCoTaskMem(filePtr);
+            Marshal.FreeCoTaskMem(pathPtr);
+        }
+    }
 }
 
 /// <summary>An error whose text is shown to the player as it is.</summary>
@@ -301,9 +442,16 @@ public static class Checklist
             yield return new Check(false, $"Highguard isn't in the folder you chose: {gone}");
         else yield return new Check(false, "Highguard isn't installed, or not where Steam says (Game folder)",
                                     () => Do(Game.Install));
-        if (Game.Installed())
+        if (Game.Folder() is { } gameFolder)
+        {
             yield return CppFiles.Broken().Count == 0 ? new Check(true, "Windows has the C++ files the game needs")
                                                       : new Check(false, "Windows is missing files the game needs (Microsoft Visual C++)", CppFiles.Install);
+            var modified = GameIntegrity.FindIssues(gameFolder);
+            yield return modified.Count == 0
+                ? new Check(true, "Highguard game files are unmodified")
+                : new Check(false, $"Modified or extra game files detected ({string.Join(", ", modified.Take(3))}{(modified.Count > 3 ? ", ..." : "")}) — another launcher or patch may crash the game. Verify game files in Steam.",
+                            () => Do(Game.VerifyInSteam), Warning: true);
+        }
     }
 
     /// <summary>The network between the players and the server: Tailscale, or Radmin VPN.</summary>

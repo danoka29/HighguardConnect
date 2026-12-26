@@ -67,6 +67,7 @@ public static class Program
             Console.WriteLine(broken.Count == 0 ? "all there" : $"missing or broken: {string.Join(", ", broken)}");
             return broken.Count;
         }
+        if (args.Length >= 1 && args[0] == "check-files") { var issues = GameIntegrity.FindIssues(args.Length > 1 ? args[1] : (Game.Folder() ?? "")); Console.WriteLine(issues.Count == 0 ? "clean" : "modified: " + string.Join(", ", issues)); return issues.Count; }
         if (args.Length >= 1 && args[0] == "check") return Print(Checklist.ForJoining(args.Length > 1 ? args[1] : null, Settings.Load().Name).Result);
         // A newer version that was downloaded before takes over now (--stay: it just tried and couldn't).
         var stay = args is ["--stay"];
@@ -81,8 +82,8 @@ public static class Program
     /// <summary>The checklist the window shows, as text.</summary>
     static int Print(List<Check> checks)
     {
-        foreach (var c in checks) Console.WriteLine($"{(c.Ok ? "OK " : "-- ")} {c.Text}{(c.Ok || c.Fix == null ? "" : "  [the app can fix this]")}");
-        return checks.All(c => c.Ok) ? 0 : 1;
+        foreach (var c in checks) Console.WriteLine($"{(c.Ok ? "OK " : c.Warning ? "WRN" : "-- ")} {c.Text}{(c.Ok || c.Fix == null ? "" : "  [the app can fix this]")}");
+        return checks.All(c => c.Ok || c.Warning) ? 0 : 1;
     }
 
     // ------------------------------------------------------------------ run as administrator

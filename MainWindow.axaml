@@ -169,25 +169,27 @@
         <Grid Grid.Row="1" Margin="26,16,26,8">
 
           <!-- ==================== LOBBY VIEW (Default, Wide Zero-Scroll) ==================== -->
-          <Grid x:Name="LobbyView" RowDefinitions="Auto,Auto,*">
+          <Grid x:Name="LobbyView" RowDefinitions="Auto,Auto,Auto,*">
 
-            <!-- Compact inline alert banner (ONLY shown when something needs action) -->
+            <!-- Compact inline alert / warning banner (ONLY shown when something needs action or files are modified) -->
             <Border x:Name="AlertBanner"
                     Grid.Row="0"
                     IsVisible="False"
-                    Margin="0,0,0,12"
+                    Margin="0,0,0,10"
                     Background="{StaticResource HgBgAlert}"
                     BorderBrush="{StaticResource HgBorderAlert}"
                     BorderThickness="1"
                     CornerRadius="2">
               <Grid ColumnDefinitions="3,Auto,*,Auto">
-                <Border Grid.Column="0" Background="{StaticResource HgRedBar}" />
-                <Path Grid.Column="1"
-                      Data="M 0,0 L 8,8 M 8,0 L 0,8"
-                      Stroke="{StaticResource HgRed}"
-                      StrokeThickness="1.8"
-                      VerticalAlignment="Center"
-                      Margin="14,0,10,0" />
+                <Border x:Name="AlertAccentBar" Grid.Column="0" Background="{StaticResource HgRedBar}" />
+                <TextBlock x:Name="AlertIconText"
+                           Grid.Column="1"
+                           Text="✕"
+                           FontSize="12"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource HgRed}"
+                           VerticalAlignment="Center"
+                           Margin="13,0,9,0" />
                 <TextBlock x:Name="AlertSummaryText"
                            Grid.Column="2"
                            VerticalAlignment="Center"
@@ -197,14 +199,45 @@
                            TextTrimming="CharacterEllipsis"
                            Margin="0,8,12,8" />
                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8" Margin="0,5,10,5">
+                  <Button x:Name="AlertVerifyBtn" Classes="hg-secondary" Content="Verify in Steam" Padding="10,4" FontSize="11.5" IsVisible="False" Click="OnVerifySteamClick" />
                   <Button x:Name="AlertFolderBtn" Classes="hg-secondary" Content="Game folder..." Padding="10,4" FontSize="11.5" IsVisible="False" Click="OnGameFolderClick" />
                   <Button Classes="hg-link" Content="Setup details →" FontSize="12" Click="OnNavSetupClick" />
                 </StackPanel>
               </Grid>
             </Border>
 
+            <!-- Live Server Notice / Maintenance Drain Banner (shown when /status.json includes "notice") -->
+            <Border x:Name="NoticeBanner"
+                    Grid.Row="1"
+                    IsVisible="False"
+                    Margin="0,0,0,10"
+                    Background="#D61C1810"
+                    BorderBrush="#66B79B63"
+                    BorderThickness="1"
+                    CornerRadius="2">
+              <Grid ColumnDefinitions="3,Auto,*">
+                <Border Grid.Column="0" Background="{StaticResource HgGold}" />
+                <TextBlock Grid.Column="1"
+                           Text="SERVER NOTICE"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           LetterSpacing="1.6"
+                           Foreground="{StaticResource HgGoldBright}"
+                           VerticalAlignment="Center"
+                           Margin="12,8,10,8" />
+                <TextBlock x:Name="NoticeBannerText"
+                           Grid.Column="2"
+                           VerticalAlignment="Center"
+                           Foreground="{StaticResource HgTextPrimary}"
+                           FontSize="12.5"
+                           FontWeight="Medium"
+                           TextWrapping="Wrap"
+                           Margin="0,7,14,7" />
+              </Grid>
+            </Border>
+
             <!-- Live Queue / Match Headline + Inline Counts -->
-            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
               <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
                 <TextBlock x:Name="LobbyHeadlineText"
                            Text="CHECKING SERVER..."
@@ -239,7 +272,7 @@
             </Grid>
 
             <!-- Wide horizontal zero-scroll roster area (ScrollViewer only activates if 25+ people pack the server) -->
-            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="14">
 
                 <!-- Active Matches (side-by-side cards so 2-3 matches fit horizontally without scrolling) -->
