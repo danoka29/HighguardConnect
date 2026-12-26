@@ -335,10 +335,11 @@ public static class Checklist
     /// (VoiceAddress.cs).</summary>
     static async Task Prepare(string hostAddress)
     {
-        var pem = await Lobby.CertificatePem(hostAddress) ?? throw new InvalidOperationException("the server gave no certificate, or not the one it should");
+        var (pem, error) = await Lobby.FetchCertificate(hostAddress);
+        if (pem == null) throw new UserError(error ?? "The server's certificate could not be verified.");
         var file = Path.Combine(Path.GetTempPath(), "highguard-connect-server.crt");
         await File.WriteAllTextAsync(file, pem);
-        if (!(Game.WantsVoice() ? VoiceAddress.Keep(hostAddress, file) : Program.AsAdmin("prepare", hostAddress, file))) throw new InvalidOperationException("Windows was not allowed to set this PC up");
+        if (!(Game.WantsVoice() ? VoiceAddress.Keep(hostAddress, file) : Program.AsAdmin("prepare", hostAddress, file))) throw new UserError("Windows was not allowed to set this PC up.");
     }
 
 }

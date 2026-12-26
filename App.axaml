@@ -1,0 +1,12 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="HighguardLauncher.App"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <FontFamily x:Key="HgFont">avares://HighguardConnect/Assets/Fonts#Bai Jamjuree</FontFamily>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://HighguardConnect/Styles/Highguard.axaml" />
+  </Application.Styles>
+</Application>

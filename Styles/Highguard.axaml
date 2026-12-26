@@ -1,0 +1,366 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <!-- Core Highguard palette extracted from UI materials and DT_RichTextStyles -->
+    <Color x:Key="BgBaseColor">#0D0E14</Color>
+    <Color x:Key="BgSurfaceColor">#16141D</Color>
+    <Color x:Key="BgControlColor">#1C1A24</Color>
+    <Color x:Key="GoldColor">#B79B63</Color>
+    <Color x:Key="GoldBrightColor">#EED8AD</Color>
+    <Color x:Key="GoldDimColor">#6E5D3D</Color>
+    <Color x:Key="TextBrightColor">#F7F3E9</Color>
+    <Color x:Key="TextPrimaryColor">#EDE8DA</Color>
+    <Color x:Key="TextSecondaryColor">#B2ACA0</Color>
+    <Color x:Key="TextMutedColor">#7D7870</Color>
+
+    <SolidColorBrush x:Key="HgBgBase" Color="#0D0E14" />
+    <SolidColorBrush x:Key="HgBgHeader" Color="#CC111017" />
+    <SolidColorBrush x:Key="HgBgSurface" Color="#CC16141D" />
+    <SolidColorBrush x:Key="HgBgSurfaceSolid" Color="#16141D" />
+    <SolidColorBrush x:Key="HgBgControl" Color="#1C1A24" />
+    <SolidColorBrush x:Key="HgBgControlHover" Color="#262331" />
+    <SolidColorBrush x:Key="HgBgAlert" Color="#E01D1216" />
+    <SolidColorBrush x:Key="HgBorderAlert" Color="#63262C" />
+    <SolidColorBrush x:Key="HgBorderDim" Color="#2B2835" />
+    <SolidColorBrush x:Key="HgBorderStroke" Color="#484544" />
+    <SolidColorBrush x:Key="HgGold" Color="#B79B63" />
+    <SolidColorBrush x:Key="HgGoldBright" Color="#EED8AD" />
+    <SolidColorBrush x:Key="HgGoldDim" Color="#6E5D3D" />
+    <SolidColorBrush x:Key="HgTextBright" Color="#F7F3E9" />
+    <SolidColorBrush x:Key="HgTextPrimary" Color="#EDE8DA" />
+    <SolidColorBrush x:Key="HgTextSecondary" Color="#B2ACA0" />
+    <SolidColorBrush x:Key="HgTextMuted" Color="#7D7870" />
+    <SolidColorBrush x:Key="HgGreen" Color="#76D45E" />
+    <SolidColorBrush x:Key="HgAmber" Color="#FFCA42" />
+    <SolidColorBrush x:Key="HgRed" Color="#E45252" />
+    <SolidColorBrush x:Key="HgRedBar" Color="#D32626" />
+    <SolidColorBrush x:Key="HgMatchBlue" Color="#8DB6E2" />
+
+    <LinearGradientBrush x:Key="HgGoldTextGrad" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#F6E8C8" Offset="0" />
+      <GradientStop Color="#C9AE76" Offset="0.65" />
+      <GradientStop Color="#A88A52" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HgGoldDivider" StartPoint="0%,50%" EndPoint="100%,50%">
+      <GradientStop Color="#00B79B63" Offset="0" />
+      <GradientStop Color="#B8B79B63" Offset="0.2" />
+      <GradientStop Color="#FFEED8AD" Offset="0.5" />
+      <GradientStop Color="#B8B79B63" Offset="0.8" />
+      <GradientStop Color="#00B79B63" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HgPlayRim" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#F2DFB8" Offset="0" />
+      <GradientStop Color="#B79B63" Offset="0.55" />
+      <GradientStop Color="#8A7144" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HgPlayRimHover" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#FFF5DC" Offset="0" />
+      <GradientStop Color="#EED8AD" Offset="0.5" />
+      <GradientStop Color="#C6A96E" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HgPlayFill" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#EB1C1924" Offset="0" />
+      <GradientStop Color="#F5100F15" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HgPlayFillHover" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#F02C251C" Offset="0" />
+      <GradientStop Color="#F517141C" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HgPlayFillPressed" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#F50D0C11" Offset="0" />
+      <GradientStop Color="#F517151D" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HgSetupFill" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#E82C2417" Offset="0" />
+      <GradientStop Color="#F01C1710" Offset="1" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="HgSetupFillHover" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#F03D321E" Offset="0" />
+      <GradientStop Color="#F5261F14" Offset="1" />
+    </LinearGradientBrush>
+  </Styles.Resources>
+
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="{StaticResource HgFont}" />
+    <Setter Property="Foreground" Value="{StaticResource HgTextPrimary}" />
+    <Setter Property="Background" Value="{StaticResource HgBgBase}" />
+  </Style>
+
+  <Style Selector="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource HgFont}" />
+  </Style>
+
+  <!-- Frameless window control buttons -->
+  <Style Selector="Button.win-btn">
+    <Setter Property="Width" Value="38" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource HgTextSecondary}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.win-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#2A2734" />
+    <Setter Property="Foreground" Value="{StaticResource HgTextBright}" />
+  </Style>
+  <Style Selector="Button.win-close:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#A8292E" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- Top navigation tabs (Lobby | Setup) matching Highguard's lobby header -->
+  <Style Selector="Button.nav-tab">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="Height" Value="68" />
+    <Setter Property="Foreground" Value="{StaticResource HgTextMuted}" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Background="Transparent">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Margin="{TemplateBinding Padding}" />
+          <Border Name="PART_Indicator"
+                  Height="2.5"
+                  VerticalAlignment="Bottom"
+                  Margin="8,0,8,1"
+                  Background="{StaticResource HgGoldBright}"
+                  IsVisible="False" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.nav-tab:pointerover">
+    <Setter Property="Foreground" Value="{StaticResource HgTextPrimary}" />
+  </Style>
+  <Style Selector="Button.nav-tab.active">
+    <Setter Property="Foreground" Value="{StaticResource HgTextBright}" />
+  </Style>
+  <Style Selector="Button.nav-tab.active /template/ Border#PART_Indicator">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+
+  <!-- Signature chamfered Highguard PLAY button (modeled on mi_play_button) -->
+  <Style Selector="Button.hg-play">
+    <Setter Property="Width" Value="268" />
+    <Setter Property="Height" Value="52" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Foreground" Value="{StaticResource HgTextBright}" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Width="{TemplateBinding Width}" Height="{TemplateBinding Height}">
+          <Path Name="PART_Bg"
+                Data="M 18,1.5 L 250,1.5 L 266.5,26 L 250,50.5 L 18,50.5 L 1.5,26 Z"
+                Fill="{StaticResource HgPlayFill}"
+                Stroke="{StaticResource HgPlayRim}"
+                StrokeThickness="1.6" />
+          <!-- Subtle concentric wing arcs inside the Play plate -->
+          <Canvas IsHitTestVisible="False" Clip="M 19,2.5 L 249,2.5 L 265,26 L 249,49.5 L 19,49.5 L 3,26 Z">
+            <Path Data="M 28,-8 C 44,10 44,42 28,60" Stroke="#28B79B63" StrokeThickness="1" />
+            <Path Data="M 40,-8 C 56,10 56,42 40,60" Stroke="#1EB79B63" StrokeThickness="1" />
+            <Path Data="M 52,-8 C 68,10 68,42 52,60" Stroke="#14B79B63" StrokeThickness="1" />
+            <Path Data="M 240,-8 C 224,10 224,42 240,60" Stroke="#28B79B63" StrokeThickness="1" />
+            <Path Data="M 228,-8 C 212,10 212,42 228,60" Stroke="#1EB79B63" StrokeThickness="1" />
+            <Path Data="M 216,-8 C 200,10 200,42 216,60" Stroke="#14B79B63" StrokeThickness="1" />
+          </Canvas>
+          <TextBlock Text="{TemplateBinding Content}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     Foreground="{TemplateBinding Foreground}"
+                     FontSize="{TemplateBinding FontSize}"
+                     FontWeight="{TemplateBinding FontWeight}"
+                     LetterSpacing="4.5" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.hg-play:pointerover /template/ Path#PART_Bg">
+    <Setter Property="Fill" Value="{StaticResource HgPlayFillHover}" />
+    <Setter Property="Stroke" Value="{StaticResource HgPlayRimHover}" />
+    <Setter Property="StrokeThickness" Value="1.9" />
+  </Style>
+  <Style Selector="Button.hg-play:pressed /template/ Path#PART_Bg">
+    <Setter Property="Fill" Value="{StaticResource HgPlayFillPressed}" />
+    <Setter Property="Stroke" Value="{StaticResource HgGold}" />
+  </Style>
+  <Style Selector="Button.hg-play:disabled">
+    <Setter Property="Opacity" Value="0.5" />
+  </Style>
+
+  <!-- Chamfered warm-gold SET UP button alongside PLAY when setup is needed -->
+  <Style Selector="Button.hg-setup">
+    <Setter Property="Width" Value="148" />
+    <Setter Property="Height" Value="44" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Foreground" Value="{StaticResource HgGoldBright}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Width="{TemplateBinding Width}" Height="{TemplateBinding Height}">
+          <Path Name="PART_Bg"
+                Data="M 13,1 L 135,1 L 147,22 L 135,43 L 13,43 L 1,22 Z"
+                Fill="{StaticResource HgSetupFill}"
+                Stroke="{StaticResource HgGold}"
+                StrokeThickness="1.3" />
+          <TextBlock Text="{TemplateBinding Content}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     Foreground="{TemplateBinding Foreground}"
+                     FontSize="{TemplateBinding FontSize}"
+                     FontWeight="{TemplateBinding FontWeight}"
+                     LetterSpacing="2" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.hg-setup:pointerover /template/ Path#PART_Bg">
+    <Setter Property="Fill" Value="{StaticResource HgSetupFillHover}" />
+    <Setter Property="Stroke" Value="{StaticResource HgGoldBright}" />
+  </Style>
+  <Style Selector="Button.hg-setup:disabled">
+    <Setter Property="Opacity" Value="0.5" />
+  </Style>
+
+  <!-- Standard stroked Highguard secondary button (mi_simple_stroke_1px_black_fill) -->
+  <Style Selector="Button.hg-secondary">
+    <Setter Property="Background" Value="#CC181620" />
+    <Setter Property="Foreground" Value="{StaticResource HgTextPrimary}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HgBorderStroke}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="14,7" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.hg-secondary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#272432" />
+    <Setter Property="BorderBrush" Value="{StaticResource HgGold}" />
+    <Setter Property="Foreground" Value="{StaticResource HgTextBright}" />
+  </Style>
+  <Style Selector="Button.hg-secondary:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="#121118" />
+    <Setter Property="BorderBrush" Value="{StaticResource HgGoldDim}" />
+  </Style>
+  <Style Selector="Button.hg-secondary:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <!-- Accent rectangular button (OK / Apply) -->
+  <Style Selector="Button.hg-accent">
+    <Setter Property="Background" Value="{StaticResource HgSetupFill}" />
+    <Setter Property="Foreground" Value="{StaticResource HgGoldBright}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HgGold}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="18,8" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.hg-accent:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource HgSetupFillHover}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HgGoldBright}" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- Subtle danger-hover utility button (Remove setup) -->
+  <Style Selector="Button.hg-danger">
+    <Setter Property="Background" Value="#CC181620" />
+    <Setter Property="Foreground" Value="{StaticResource HgTextSecondary}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HgBorderStroke}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="14,7" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.hg-danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#2E161A" />
+    <Setter Property="BorderBrush" Value="{StaticResource HgRed}" />
+    <Setter Property="Foreground" Value="#F5C6C6" />
+  </Style>
+
+  <!-- Quiet footer/inline link button -->
+  <Style Selector="Button.hg-link">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,3" />
+    <Setter Property="Foreground" Value="{StaticResource HgGold}" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.hg-link:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource HgGoldBright}" />
+  </Style>
+
+  <!-- Dark styled inputs -->
+  <Style Selector="TextBox.hg-input">
+    <Setter Property="Background" Value="{StaticResource HgBgControl}" />
+    <Setter Property="Foreground" Value="{StaticResource HgTextPrimary}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HgBorderStroke}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="CaretBrush" Value="{StaticResource HgGoldBright}" />
+    <Setter Property="SelectionBrush" Value="#55B79B63" />
+  </Style>
+  <Style Selector="TextBox.hg-input:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{StaticResource HgGold}" />
+    <Setter Property="Background" Value="{StaticResource HgBgControl}" />
+  </Style>
+  <Style Selector="TextBox.hg-input:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{StaticResource HgGoldDim}" />
+    <Setter Property="Background" Value="{StaticResource HgBgControl}" />
+  </Style>
+
+  <Style Selector="ComboBox.hg-combo">
+    <Setter Property="Background" Value="{StaticResource HgBgControl}" />
+    <Setter Property="Foreground" Value="{StaticResource HgTextPrimary}" />
+    <Setter Property="BorderBrush" Value="{StaticResource HgBorderStroke}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="ComboBox.hg-combo:pointerover /template/ Border#Background">
+    <Setter Property="BorderBrush" Value="{StaticResource HgGold}" />
+    <Setter Property="Background" Value="{StaticResource HgBgControlHover}" />
+  </Style>
+
+  <Style Selector="CheckBox.hg-check">
+    <Setter Property="Foreground" Value="{StaticResource HgTextPrimary}" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+</Styles>

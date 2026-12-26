@@ -17,6 +17,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Avalonia;
 using Microsoft.Win32;
 
 namespace HighguardLauncher;
@@ -70,10 +71,12 @@ public static class Program
         // A newer version that was downloaded before takes over now (--stay: it just tried and couldn't).
         var stay = args is ["--stay"];
         if (!stay && Updates.HandOver()) return 0;
-        ApplicationConfiguration.Initialize();
-        Application.Run(new MainWindow(stay));
+        App.Stay = stay;
+        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         return 0;
     }
+
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
 
     /// <summary>The checklist the window shows, as text.</summary>
     static int Print(List<Check> checks)
@@ -341,22 +344,109 @@ public static class Listed
 {
     public sealed record Server(string Address, string Lobby, string Voice);
 
+    const string RawUrl = "https://raw.githubusercontent.com/danoka29/HighguardConnect/main/server.json";
+    const string ApiUrl = "https://api.github.com/repos/danoka29/HighguardConnect/contents/server.json";
+
     static Server? _server;
     static DateTime _asked;
 
+    public static bool LastFailed { get; private set; }
+    public static string LastError { get; private set; } = "";
+    public static Server? Cached => _server ?? Settings.Load().LastServer;
+
+    static Server? Parse(string body)
+    {
+        var file = JsonNode.Parse(body);
+        string Text(string what) => file?[what]?.ToString() ?? "";
+        return System.Net.IPAddress.TryParse(Text("address"), out var address)
+            ? new Server(address.ToString(), Text("lobby"), Text("voice"))
+            : null;
+    }
+
+    static void Remember(Server? server)
+    {
+        var settings = Settings.Load();
+        if (settings.LastServer == server) return;
+        settings.LastServer = server;
+        settings.Save();
+    }
+
+    /// <summary>Connects IPv4 first so broken ISP IPv6 routes don't stall GitHub requests until timeout.</summary>
+    static HttpClient CreateClient(bool useProxy)
+    {
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = useProxy,
+            ConnectTimeout = TimeSpan.FromSeconds(5),
+            ConnectCallback = async (ctx, ct) =>
+            {
+                var addresses = await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, ct);
+                var ordered = addresses.OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1).ToArray();
+                Exception? last = null;
+                foreach (var ip in ordered)
+                {
+                    var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                    try
+                    {
+                        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        attempt.CancelAfter(TimeSpan.FromSeconds(4));
+                        await socket.ConnectAsync(new IPEndPoint(ip, ctx.DnsEndPoint.Port), attempt.Token);
+                        return new NetworkStream(socket, ownsSocket: true);
+                    }
+                    catch (Exception e) { socket.Dispose(); last = e; }
+                }
+                throw last ?? new SocketException((int)SocketError.HostNotFound);
+            },
+        };
+        var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(9) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("HighguardConnect");
+        return http;
+    }
+
     public static async Task<Server?> Find()
     {
-        if (DateTime.UtcNow - _asked < TimeSpan.FromMinutes(1)) return _server;
-        try
+        if (_asked != default && DateTime.UtcNow - _asked < TimeSpan.FromMinutes(1)) return _server;
+        var attempts = new (string Url, bool Api, bool Proxy)[]
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
-            var file = JsonNode.Parse(await http.GetStringAsync("https://raw.githubusercontent.com/danoka29/HighguardConnect/main/server.json"));
-            string Text(string what) => file?[what]?.ToString() ?? "";
-            _server = System.Net.IPAddress.TryParse(Text("address"), out var address) ? new Server(address.ToString(), Text("lobby"), Text("voice")) : null;
+            (RawUrl, false, true),
+            (ApiUrl, true, true),
+            (RawUrl, false, false),
+            (ApiUrl, true, false),
+        };
+        string lastErr = "no response";
+        foreach (var (url, api, proxy) in attempts)
+        {
+            try
+            {
+                using var http = CreateClient(proxy);
+                if (api) http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github.raw+json");
+                _server = Parse(await http.GetStringAsync(url));
+                _asked = DateTime.UtcNow;
+                LastFailed = false;
+                LastError = "";
+                Remember(_server);
+                return _server;
+            }
+            catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound && !api)
+            {
+                _server = null;
+                _asked = DateTime.UtcNow;
+                LastFailed = false;
+                LastError = "";
+                Remember(null);
+                return null;
+            }
+            catch (HttpRequestException e)
+            {
+                lastErr = e.StatusCode is { } code ? $"HTTP {(int)code} {code}" : e.Message;
+            }
+            catch (TaskCanceledException) { lastErr = "timed out"; }
+            catch (JsonException) { lastErr = "invalid JSON"; }
         }
-        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { _server = null; }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { }   // as it was last known
-        _asked = DateTime.UtcNow;
+        // Transient outage (e.g. CDN 503): do not lock out retries for a minute, and keep the last verified server if any.
+        LastFailed = true;
+        LastError = lastErr;
+        _server ??= Settings.Load().LastServer;
         return _server;
     }
 
@@ -369,18 +459,33 @@ public static class Listed
     }
 
     /// <summary>Whether a certificate may be trusted: over the internet only the listed one.</summary>
-    public static async Task<bool> Fits(string address, string pem, bool voice)
+    public static async Task<(bool Ok, string? Reason)> CheckFit(string address, string pem, bool voice)
     {
-        if (!Public(address)) return true;   // Tailscale and Radmin VPN see to it themselves
-        if (await Find() is not { } server || server.Address != address) return false;
-        using var certificate = Certificate.Parse(pem);
-        return string.Equals(Convert.ToHexString(SHA256.HashData(certificate.RawData)), voice ? server.Voice : server.Lobby, StringComparison.OrdinalIgnoreCase);
+        if (!Public(address)) return (true, null);   // Tailscale and Radmin VPN see to it themselves
+        var server = await Find();
+        if (server == null)
+            return (false, LastFailed ? $"Couldn't reach GitHub to verify the server ({LastError}). Try again in a moment."
+                                      : "No public server is listed on GitHub right now.");
+        if (server.Address != address)
+            return (false, "Selected server address does not match the listed server.");
+        try
+        {
+            using var certificate = Certificate.Parse(pem);
+            var got = Convert.ToHexString(SHA256.HashData(certificate.RawData));
+            var expected = voice ? server.Voice : server.Lobby;
+            return string.Equals(got, expected, StringComparison.OrdinalIgnoreCase)
+                ? (true, null)
+                : (false, "The server's certificate did not match GitHub's fingerprint.");
+        }
+        catch (CryptographicException) { return (false, "The server returned invalid certificate data."); }
     }
+
+    public static async Task<bool> Fits(string address, string pem, bool voice) => (await CheckFit(address, pem, voice)).Ok;
 }
 
 public static class Lobby
 {
-    static HttpClient Plain() => new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(4) };
+    static HttpClient Plain(int seconds = 4) => new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(seconds) };
 
     public static async Task<JsonObject?> Info(string address)
     {
@@ -395,11 +500,27 @@ public static class Lobby
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { return null; }
     }
 
-    public static async Task<string?> CertificatePem(string address, string which = "/lobby-cert")
+    public static async Task<(string? Pem, string? Error)> FetchCertificate(string address, string which = "/lobby-cert")
     {
-        try { using var http = Plain(); return await http.GetStringAsync($"http://{address}:{Program.LobbyPort}{which}") is { } pem && await Listed.Fits(address, pem, which == "/voice-cert") ? pem : null; }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return null; }
+        string pem;
+        try
+        {
+            using var http = Plain(10);
+            pem = await http.GetStringAsync($"http://{address}:{Program.LobbyPort}{which}");
+        }
+        catch (HttpRequestException e)
+        {
+            var detail = e.StatusCode is { } code ? $"HTTP {(int)code} {code}" : e.Message;
+            return (null, $"Couldn't fetch the certificate from the server ({detail}).");
+        }
+        catch (TaskCanceledException) { return (null, "Fetching the certificate from the server timed out."); }
+
+        var (ok, reason) = await Listed.CheckFit(address, pem, which == "/voice-cert");
+        return ok ? (pem, null) : (null, reason ?? "The server's certificate could not be verified.");
     }
+
+    public static async Task<string?> CertificatePem(string address, string which = "/lobby-cert") =>
+        (await FetchCertificate(address, which)).Pem;
 
     /// <summary>Tells the server this player's Steam ID and name. Without a Steam account the name is one the player
     /// typed, which the server refuses (409) when someone else has it. Returns the HTTP status, 0 for no answer.</summary>
@@ -440,6 +561,9 @@ public sealed class Settings
 
     /// <summary>This player's own secret, made once: a server on the internet knows them by it.</summary>
     public string Key { get; set; } = "";
+
+    /// <summary>Last server entry verified from GitHub, kept as a fallback during brief GitHub outages.</summary>
+    public Listed.Server? LastServer { get; set; }
 
     public static string PlayerKey()
     {
