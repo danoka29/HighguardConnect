@@ -10,7 +10,7 @@ namespace HighguardLauncher;
 
 /// <summary>One line of the checklist: whether it holds, what to show, and the fix (null: the player's to do).
 /// A warning is shown prominently in the UI without blocking Play.</summary>
-public sealed record Check(bool Ok, string Text, Func<Task>? Fix = null, bool Warning = false);
+public sealed record Check(bool Ok, string Text, Func<Task>? Fix = null, bool Warning = false, string? FixLabel = null);
 
 public static class Radmin
 {
@@ -233,13 +233,28 @@ public static class Game
     public static void Install() => Process.Start(new ProcessStartInfo($"steam://install/{Program.SteamAppId}") { UseShellExecute = true });
 
     public static void VerifyInSteam() => Process.Start(new ProcessStartInfo($"steam://validate/{Program.SteamAppId}") { UseShellExecute = true });
+
+    public static void OpenFolder(string? subfolder = null)
+    {
+        if (Folder() is not { } folder) return;
+        var target = string.IsNullOrEmpty(subfolder) ? folder : Path.Combine(folder, subfolder);
+        if (!Directory.Exists(target)) target = folder;
+        if (Directory.Exists(target))
+            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { target }, UseShellExecute = false });
+    }
 }
 
-/// <summary>Checks whether the Highguard install folder has been modified by another launcher, patcher or mod
-/// (extra DLL/EXE/ASI files in the root or Win64 folder, a ~mods folder, or core game binaries whose official
-/// Authenticode signature is broken). Runs offline (~20 ms, no CRL network calls).</summary>
+/// <summary>Checks whether the Highguard install folder has leftover files from another launcher/mod
+/// (extra root/Win64 binaries, foreign Paks, ~mods, or modified core binaries), and separately whether
+/// start_protected_game.exe is present alongside a replaced Steamworks DLL. Runs offline (~20 ms).</summary>
 public static class GameIntegrity
 {
+    public sealed record Report(List<string> ExtraFiles, List<string> ModifiedCore, bool HasProtectedLauncher, List<string> SteamApiIssues)
+    {
+        public bool HasProtectedSteamConflict => HasProtectedLauncher && SteamApiIssues.Count > 0;
+        public List<string> AllIssues => ExtraFiles.Concat(ModifiedCore).Concat(HasProtectedSteamConflict ? SteamApiIssues : Array.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     static readonly HashSet<string> ExpectedRootBinaries = new(StringComparer.OrdinalIgnoreCase)
     {
         "HighguardClient.exe",
@@ -254,6 +269,15 @@ public static class GameIntegrity
         "vivoxsdk.dll",
     };
 
+    static readonly HashSet<string> ExpectedPakFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "global.ucas",
+        "global.utoc",
+        "Highguard-WindowsClient.pak",
+        "Highguard-WindowsClient.ucas",
+        "Highguard-WindowsClient.utoc",
+    };
+
     static readonly string[] SignedCoreFiles =
     {
         "HighguardClient.exe",
@@ -262,44 +286,96 @@ public static class GameIntegrity
         @"Highguard\Binaries\Win64\preloader.dll",
         @"Highguard\Binaries\Win64\runtime.dll",
         @"Highguard\Binaries\Win64\vivoxsdk.dll",
-        @"Engine\Binaries\ThirdParty\Steamworks\Steamv157\Win64\steam_api64.dll",
     };
 
-    static readonly string[] BinaryExtensions = { ".dll", ".exe", ".asi" };
+    static readonly string[] BinaryExtensions = { ".dll", ".exe", ".asi", ".ancify" };
+    static readonly string[] PakExtensions = { ".pak", ".ucas", ".utoc" };
+    static readonly string[] SteamExtraExtensions = { ".dll", ".ini", ".txt", ".bak", ".json" };
 
-    public static List<string> FindIssues(string folder)
+    public static Report Inspect(string folder)
     {
-        var issues = new List<string>();
+        var extra = new List<string>();
+        var modifiedCore = new List<string>();
+        var steamIssues = new List<string>();
+        var hasProtected = false;
         try
         {
-            void ScanExtra(string dir, HashSet<string> allowed)
+            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+                return new(extra, modifiedCore, false, steamIssues);
+
+            hasProtected = File.Exists(Path.Combine(folder, "start_protected_game.exe"));
+
+            void ScanExtra(string relDir, HashSet<string> allowed)
             {
+                var dir = string.IsNullOrEmpty(relDir) ? folder : Path.Combine(folder, relDir);
                 if (!Directory.Exists(dir)) return;
                 foreach (var file in Directory.EnumerateFiles(dir))
                 {
                     var ext = Path.GetExtension(file);
                     if (!BinaryExtensions.Any(e => e.Equals(ext, StringComparison.OrdinalIgnoreCase))) continue;
                     var name = Path.GetFileName(file);
-                    if (!allowed.Contains(name)) issues.Add(name);
+                    if (!allowed.Contains(name)) extra.Add(string.IsNullOrEmpty(relDir) ? name : Path.Combine(relDir, name));
                 }
             }
-            ScanExtra(folder, ExpectedRootBinaries);
-            ScanExtra(Path.Combine(folder, @"Highguard\Binaries\Win64"), ExpectedWin64Binaries);
+            ScanExtra("", ExpectedRootBinaries);
+            ScanExtra(@"Highguard\Binaries\Win64", ExpectedWin64Binaries);
 
-            var modsDir = Path.Combine(folder, @"Highguard\Content\Paks\~mods");
-            if (Directory.Exists(modsDir) && Directory.EnumerateFileSystemEntries(modsDir).Any())
-                issues.Add("~mods");
+            if (Directory.Exists(Path.Combine(folder, ".ancify-game-assets")))
+                extra.Add(".ancify-game-assets");
+
+            const string paksRel = @"Highguard\Content\Paks";
+            var paksDir = Path.Combine(folder, paksRel);
+            if (Directory.Exists(paksDir))
+            {
+                var modsDir = Path.Combine(paksDir, "~mods");
+                if (Directory.Exists(modsDir) && Directory.EnumerateFileSystemEntries(modsDir).Any())
+                    extra.Add(Path.Combine(paksRel, "~mods"));
+                foreach (var file in Directory.EnumerateFiles(paksDir))
+                {
+                    var name = Path.GetFileName(file);
+                    var ext = Path.GetExtension(name);
+                    if (PakExtensions.Any(e => e.Equals(ext, StringComparison.OrdinalIgnoreCase)) && !ExpectedPakFiles.Contains(name))
+                        extra.Add(Path.Combine(paksRel, name));
+                    else if (name.EndsWith(".asset-bundle.json", StringComparison.OrdinalIgnoreCase))
+                        extra.Add(Path.Combine(paksRel, name));
+                }
+            }
 
             foreach (var rel in SignedCoreFiles)
             {
                 var full = Path.Combine(folder, rel);
                 if (!File.Exists(full)) continue;
-                if (!HasValidSignature(full)) issues.Add(Path.GetFileName(rel));
+                if (!HasValidSignature(full)) modifiedCore.Add(Path.GetFileName(rel));
+            }
+
+            const string steamRel = @"Engine\Binaries\ThirdParty\Steamworks\Steamv157\Win64";
+            var steamDir = Path.Combine(folder, steamRel);
+            if (Directory.Exists(steamDir))
+            {
+                var steamApi = Path.Combine(steamDir, "steam_api64.dll");
+                if (File.Exists(steamApi) && !HasValidSignature(steamApi))
+                    steamIssues.Add("steam_api64.dll");
+                if (Directory.Exists(Path.Combine(steamDir, "steam_settings")))
+                    steamIssues.Add("steam_settings");
+                foreach (var file in Directory.EnumerateFiles(steamDir))
+                {
+                    var name = Path.GetFileName(file);
+                    if (name.Equals("steam_api64.dll", StringComparison.OrdinalIgnoreCase)) continue;
+                    var ext = Path.GetExtension(name);
+                    if (SteamExtraExtensions.Any(e => e.Equals(ext, StringComparison.OrdinalIgnoreCase)))
+                        steamIssues.Add(name);
+                }
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return issues.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return new(
+            extra.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            modifiedCore.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            hasProtected,
+            steamIssues.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
     }
+
+    public static List<string> FindIssues(string folder) => Inspect(folder).AllIssues;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct WinTrustFileInfo
@@ -446,11 +522,39 @@ public static class Checklist
         {
             yield return CppFiles.Broken().Count == 0 ? new Check(true, "Windows has the C++ files the game needs")
                                                       : new Check(false, "Windows is missing files the game needs (Microsoft Visual C++)", CppFiles.Install);
-            var modified = GameIntegrity.FindIssues(gameFolder);
-            yield return modified.Count == 0
-                ? new Check(true, "Highguard game files are unmodified")
-                : new Check(false, $"Modified or extra game files detected ({string.Join(", ", modified.Take(3))}{(modified.Count > 3 ? ", ..." : "")}) — another launcher or patch may crash the game. Verify game files in Steam.",
-                            () => Do(Game.VerifyInSteam), Warning: true);
+            static string FileList(List<string> items) =>
+                string.Join(", ", items.Take(12)) + (items.Count > 12 ? $" (+{items.Count - 12} more)" : "");
+            var report = GameIntegrity.Inspect(gameFolder);
+            if (report.HasProtectedSteamConflict)
+            {
+                const string steamRel = @"Engine\Binaries\ThirdParty\Steamworks\Steamv157\Win64";
+                var extraSteam = report.SteamApiIssues.Where(x => !x.Equals("steam_api64.dll", StringComparison.OrdinalIgnoreCase)).ToList();
+                var text = extraSteam.Count > 0
+                    ? $"start_protected_game.exe conflicts with modified or extra Steam files in {steamRel} ({FileList(report.SteamApiIssues)}). Delete the extra files there, then Verify game files in Steam."
+                    : "start_protected_game.exe conflicts with a modified steam_api64.dll. Verify game files in Steam to restore the original file.";
+                yield return new Check(
+                    false,
+                    text,
+                    extraSteam.Count > 0 ? () => Do(() => Game.OpenFolder(steamRel)) : () => Do(Game.VerifyInSteam),
+                    Warning: true,
+                    FixLabel: extraSteam.Count > 0 ? "Open folder" : "Verify in Steam");
+            }
+            if (report.ExtraFiles.Count > 0)
+                yield return new Check(
+                    false,
+                    $"Extra files in your Highguard folder can crash the game (Steam Verify won't remove them). Delete or move these out{(report.ModifiedCore.Count > 0 ? ", then Verify in Steam" : "")}: {FileList(report.ExtraFiles)}.",
+                    () => Do(() => Game.OpenFolder()),
+                    Warning: true,
+                    FixLabel: "Open folder");
+            else if (report.ModifiedCore.Count > 0)
+                yield return new Check(
+                    false,
+                    $"Modified game files detected ({FileList(report.ModifiedCore)}). Another launcher or patch may crash the game. Verify game files in Steam.",
+                    () => Do(Game.VerifyInSteam),
+                    Warning: true,
+                    FixLabel: "Verify in Steam");
+            else if (!report.HasProtectedSteamConflict)
+                yield return new Check(true, "Highguard game files are unmodified");
         }
     }
 

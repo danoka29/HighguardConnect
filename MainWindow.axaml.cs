@@ -241,7 +241,9 @@ public sealed partial class MainWindow : Window
         var gameMissing = !Game.Installed();
         QuickFolderBtn.IsVisible = gameMissing;
         AlertFolderBtn.IsVisible = gameMissing;
-        AlertVerifyBtn.IsVisible = blocking.Count == 0 && warnings.Any(w => w.Fix != null);
+        var primaryWarn = warnings.FirstOrDefault(w => w.Fix != null);
+        AlertVerifyBtn.IsVisible = blocking.Count == 0 && primaryWarn != null;
+        if (primaryWarn != null) AlertVerifyBtn.Content = primaryWarn.FixLabel ?? "Verify in Steam";
 
         if (blocking.Count > 0)
         {
@@ -264,13 +266,13 @@ public sealed partial class MainWindow : Window
             AlertAccentBar.Background = BrushAmber;
             AlertIconText.Text = "⚠";
             AlertIconText.Foreground = BrushAmber;
-            AlertSummaryText.Text = warnings[0].Text;
-            ToolTip.SetTip(AlertSummaryText, warnings[0].Text);
+            AlertSummaryText.Text = warnings.Count == 1 ? warnings[0].Text : $"{warnings[0].Text}  (+{warnings.Count - 1} more in Setup)";
+            ToolTip.SetTip(AlertSummaryText, string.Join("\n", warnings.Select(w => w.Text)));
         }
         else AlertBanner.IsVisible = false;
 
         if (blocking.Count == 0 && warnings.Count == 0) SetStatus("Ready to play.", BrushGreen);
-        else if (blocking.Count == 0) SetStatus("Ready to play (modified game files detected — see warning above).", BrushAmber);
+        else if (blocking.Count == 0) SetStatus("Ready to play (game file warning, see above).", BrushAmber);
         else if (fixable) SetStatus("Press Set up to configure this PC.", BrushAmber);
         else SetStatus("Finish the steps in Setup, then press Refresh.", BrushRed);
 
@@ -320,7 +322,7 @@ public sealed partial class MainWindow : Window
                 {
                     var verifyBtn = new Button
                     {
-                        Content = "Verify in Steam",
+                        Content = check.FixLabel ?? "Verify in Steam",
                         Padding = new Thickness(8, 2),
                         FontSize = 11,
                         VerticalAlignment = VerticalAlignment.Center,
@@ -672,7 +674,12 @@ public sealed partial class MainWindow : Window
 
     async void OnRefreshClick(object? sender, RoutedEventArgs e) => await RunAction(RefreshTopBtn, () => RefreshAll(find: true));
     async void OnSetupClick(object? sender, RoutedEventArgs e) => await RunAction(SetupButton, FixAll);
-    async void OnVerifySteamClick(object? sender, RoutedEventArgs e) => await RunAction(AlertVerifyBtn, () => { Game.VerifyInSteam(); return Task.CompletedTask; });
+    async void OnVerifySteamClick(object? sender, RoutedEventArgs e) => await RunAction(AlertVerifyBtn, async () =>
+    {
+        var fix = _checks.FirstOrDefault(c => !c.Ok && c.Warning && c.Fix != null)?.Fix;
+        if (fix != null) await fix();
+        else Game.VerifyInSteam();
+    });
 
     async void OnPlayClick(object? sender, RoutedEventArgs e) => await RunAction(PlayButton, async () =>
     {
