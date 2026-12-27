@@ -377,13 +377,22 @@
                       CornerRadius="2"
                       Padding="14,10">
                 <Grid RowDefinitions="Auto,*">
-                  <TextBlock Grid.Row="0"
-                             Text="SYSTEM CHECKS"
-                             FontSize="10.5"
-                             FontWeight="Bold"
-                             LetterSpacing="2"
-                             Foreground="{StaticResource HgGold}"
-                             Margin="0,0,0,6" />
+                  <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                    <TextBlock Grid.Column="0"
+                               Text="SYSTEM CHECKS"
+                               FontSize="10.5"
+                               FontWeight="Bold"
+                               LetterSpacing="2"
+                               Foreground="{StaticResource HgGold}"
+                               VerticalAlignment="Center" />
+                    <Button x:Name="CopyDebugBtn"
+                            Grid.Column="1"
+                            Classes="hg-link"
+                            Content="Copy debug info"
+                            FontSize="11.5"
+                            Padding="4,0"
+                            Click="OnCopyDebugClick" />
+                  </Grid>
                   <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="ChecklistStack" Spacing="4" />
                   </ScrollViewer>

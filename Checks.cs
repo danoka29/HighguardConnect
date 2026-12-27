@@ -577,9 +577,18 @@ public static class Checklist
         var lobby = await Lobby.Info(hostAddress) != null;
         checks.Add(lobby ? new Check(true, $"Found the server ({hostAddress})")
                          : new Check(false, $"The server doesn't answer ({hostAddress})"));
-        var set = Hosts.Ours() == hostAddress && await Lobby.GameReaches();
-        checks.Add(set ? new Check(true, "This PC is set up to join")
-                       : new Check(false, "This PC isn't set up yet", lobby ? () => Prepare(hostAddress) : null));
+        if (!lobby)
+        {
+            checks.Add(new Check(false, Hosts.Ours() == hostAddress
+                ? "Can't verify setup while the server isn't answering (check VPN, firewall, or internet)"
+                : "This PC isn't set up yet (waiting until the server answers)"));
+        }
+        else
+        {
+            var set = Hosts.Ours() == hostAddress && await Lobby.GameReaches();
+            checks.Add(set ? new Check(true, "This PC is set up to join")
+                           : new Check(false, "This PC isn't set up yet", () => Prepare(hostAddress)));
+        }
         return checks;
     }
 
@@ -595,8 +604,9 @@ public static class Checklist
             await using (var fs = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             await using (var sw = new StreamWriter(fs, new UTF8Encoding(false)))
                 await sw.WriteAsync(pem);
-            if (!(Game.WantsVoice() ? VoiceAddress.Keep(hostAddress, file) : Program.AsAdmin("prepare", hostAddress, file)))
-                throw new UserError("Windows was not allowed to set this PC up.");
+            var code = Game.WantsVoice() ? VoiceAddress.KeepCode(hostAddress, file) : Program.AsAdminCode("prepare", hostAddress, file);
+            if (code != 0)
+                throw new UserError(Program.ExplainAdminError(code));
         }
         finally
         {

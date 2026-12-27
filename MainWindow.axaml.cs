@@ -26,6 +26,7 @@ public sealed partial class MainWindow : Window
     bool _used;
     bool _busy;
     string _lastRosterSignature = "";
+    string _lastError = "";
 
     static readonly IBrush BrushGreen = new SolidColorBrush(Color.Parse("#76D45E"));
     static readonly IBrush BrushAmber = new SolidColorBrush(Color.Parse("#FFCA42"));
@@ -625,8 +626,8 @@ public sealed partial class MainWindow : Window
         PlayButton.IsEnabled = false;
         SetupButton.IsEnabled = false;
         try { await work(); }
-        catch (UserError e) { SetStatus(e.Message, BrushRed); }
-        catch (Exception e) { SetStatus("Something went wrong: " + e.Message, BrushRed); }
+        catch (UserError e) { _lastError = e.Message; SetStatus(e.Message, BrushRed); }
+        catch (Exception e) { _lastError = $"{e.GetType().Name}: {e.Message}"; SetStatus("Something went wrong: " + e.Message, BrushRed); }
         finally
         {
             _busy = false;
@@ -699,13 +700,62 @@ public sealed partial class MainWindow : Window
             SetActiveTab(setup: true);
             throw new UserError($"Someone else already has the name {name}. Type another one in Setup.");
         }
-        if (answer != 200) throw new UserError("The server didn't answer.");
-        var voice = !Game.WantsVoice() || (await Lobby.Info(address))?["voice"]?.GetValue<bool>() != true ? ""
-            : VoiceAddress.Keep() ? " Voice chat is on." : " Voice chat is off: Windows wasn't allowed to set it up.";
+        if (answer != 200) throw new UserError(Lobby.LastTellError.Length > 0 ? $"The server didn't answer ({Lobby.LastTellError})." : "The server didn't answer.");
+        string voice = "";
+        if (Game.WantsVoice() && (await Lobby.Info(address))?["voice"]?.GetValue<bool>() == true)
+        {
+            var vc = VoiceAddress.KeepCode();
+            voice = vc switch
+            {
+                0 => " Voice chat is on.",
+                -1 => " Voice chat is off (Windows permission prompt declined).",
+                Program.ExitHostsDenied => " Voice chat is off (hosts file blocked by antivirus or Read-only).",
+                _ => " Voice chat is off (setup failed).",
+            };
+        }
         var how = Game.HowItStarts();
         Game.Start();
+        _lastError = "";
         SetStatus($"Starting Highguard {how} as {name}.{voice} In game you can invite others or press Play.", BrushGreen);
     });
+
+    async void OnCopyDebugClick(object? sender, RoutedEventArgs e)
+    {
+        static string Scrub(string text)
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return !string.IsNullOrEmpty(home) ? text.Replace(home, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase) : text;
+        }
+        var addr = CurrentAddress() ?? "(none)";
+        var ours = Hosts.Ours();
+        var hostsState = ours == null ? "none" : ours == addr ? "matches server" : "points to another address";
+        var gameKind = Game.SteamFolder() != null ? "Steam" : Game.ChosenFolder() != null ? "Custom folder" : "Not found";
+        var lines = new List<string>
+        {
+            $"HighguardConnect {(VersionLabel() is { Length: > 0 } v ? v : "dev")} | {Environment.OSVersion}",
+            $"Voice: {(Game.WantsVoice() ? "on" : "off")} | Steam: {(Steam.Account() != null ? "detected" : "not detected")} | Game: {gameKind} | Hosts: {hostsState}",
+        };
+        if (Listed.LastFailed) lines.Add($"GitHub check: failed ({Listed.LastError})");
+        if (Lobby.LastReachError.Length > 0) lines.Add($"HTTPS check: {Lobby.LastReachError}");
+        if (_lastError.Length > 0) lines.Add($"Last error: {Scrub(_lastError)}");
+        lines.Add("Checks:");
+        foreach (var c in _checks)
+        {
+            var tag = c.Ok ? "OK" : c.Warning ? "WARN" : "FAIL";
+            var text = c.Text.StartsWith("Signed in to Steam as ", StringComparison.Ordinal) ? "Signed in to Steam" : Scrub(c.Text);
+            lines.Add($"- [{tag}] {text}");
+        }
+        var report = string.Join("\n", lines);
+        var clip = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clip != null)
+        {
+            await clip.SetTextAsync(report);
+            SetStatus("Debug info copied to clipboard. Paste it in Discord if you need help.", BrushGreen);
+            CopyDebugBtn.Content = "Copied!";
+            await Task.Delay(2000);
+            CopyDebugBtn.Content = "Copy debug info";
+        }
+    }
 
     async void OnGameFolderClick(object? sender, RoutedEventArgs e) => await RunAction(GameFolderBtn, async () =>
     {
@@ -735,10 +785,18 @@ public sealed partial class MainWindow : Window
     async void OnRemoveSetupClick(object? sender, RoutedEventArgs e) => await RunAction(RemoveSetupBtn, async () =>
     {
         SetStatus("Windows will ask for permission once.", BrushAmber);
-        var done = await Task.Run(() => Program.AsAdmin("undo"));
+        var code = await Task.Run(() => Program.AsAdminCode("undo"));
         await RefreshAll(find: false);
-        SetStatus(done ? "Setup removed. Highguard on this PC is back to normal."
-                       : "Nothing was removed (Windows permission was declined).",
-            done ? BrushGold : BrushRed);
+        if (code == 0)
+        {
+            _lastError = "";
+            SetStatus("Setup removed. Highguard on this PC is back to normal.", BrushGold);
+        }
+        else
+        {
+            var msg = code == -1 ? "Nothing was removed (Windows permission was declined)." : Program.ExplainAdminError(code);
+            _lastError = msg;
+            SetStatus(msg, BrushRed);
+        }
     });
 }

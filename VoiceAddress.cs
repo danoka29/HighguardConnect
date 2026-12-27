@@ -25,20 +25,24 @@ public static class VoiceAddress
     static Process? _run;
 
     /// <summary>Starts the administrator run, unless this app has one already. With a server's address and certificate it
-    /// also gets this PC ready to join that server first (one question for both). False: the user said no, or it
-    /// failed.</summary>
-    public static bool Keep(string address = "", string certificate = "")
+    /// also gets this PC ready to join that server first (one question for both). Returns 0 on success, -1 if UAC was
+    /// declined/blocked, -2 on timeout, or the admin process exit code on failure.</summary>
+    public static int KeepCode(string address = "", string certificate = "")
     {
-        if (address.Length == 0 && _run is { HasExited: false }) return true;
+        if (address.Length == 0 && _run is { HasExited: false }) return 0;
         var name = $"HighguardConnect-{Guid.NewGuid():N}";
         using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, name);
         var run = Program.StartAsAdmin("keep", name, Environment.ProcessId.ToString(), address, certificate);
-        if (run == null) return false;
+        if (run == null) return -1;
         using var ended = new ManualResetEvent(false) { SafeWaitHandle = new SafeWaitHandle(run.Handle, false) };
-        if (WaitHandle.WaitAny(new WaitHandle[] { ready, ended }, 60000) != 0) return false;
-        _run = run;
-        return true;
+        var hit = WaitHandle.WaitAny(new WaitHandle[] { ready, ended }, 60000);
+        if (hit == 0) { _run = run; return 0; }
+        if (hit == WaitHandle.WaitTimeout) return -2;
+        try { return run.ExitCode == 0 ? 1 : run.ExitCode; }
+        catch (InvalidOperationException) { return 1; }
     }
+
+    public static bool Keep(string address = "", string certificate = "") => KeepCode(address, certificate) == 0;
 
     // ------------------------------------------------------------------ the administrator run
 

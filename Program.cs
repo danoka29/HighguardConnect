@@ -88,6 +88,16 @@ public static class Program
 
     // ------------------------------------------------------------------ run as administrator
 
+    public const int ExitHostsDenied = 10;
+    public const int ExitCertStoreDenied = 11;
+    public const int ExitCertVerifyFailed = 12;
+    public const int ExitBadArgs = 13;
+
+    sealed class AdminStageException(int code, string message, Exception? inner = null) : Exception(message, inner)
+    {
+        public int Code { get; } = code;
+    }
+
     /// <summary>What needs an administrator: the hosts file and the certificate.</summary>
     static int Admin(string what, string[] more)
     {
@@ -95,8 +105,14 @@ public static class Program
         {
             switch (what)
             {
-                case "hosts-set": Hosts.Set(IPAddress.Parse(more[0]).ToString(), Marker, ServiceNames); break;
-                case "hosts-clear": Hosts.Clear(Marker); break;
+                case "hosts-set":
+                    try { Hosts.Set(IPAddress.Parse(more[0]).ToString(), Marker, ServiceNames); }
+                    catch (Exception e) when (e is UnauthorizedAccessException or IOException) { throw new AdminStageException(ExitHostsDenied, e.Message, e); }
+                    break;
+                case "hosts-clear":
+                    try { Hosts.Clear(Marker); }
+                    catch (Exception e) when (e is UnauthorizedAccessException or IOException) { throw new AdminStageException(ExitHostsDenied, e.Message, e); }
+                    break;
                 case "prepare": Prepare(more[0], more[1]); break;
                 case "keep":
                     // Not on this thread: it has no window, so Windows' notice that it shuts down would never arrive.
@@ -104,8 +120,10 @@ public static class Program
                     break;
                 case "undo":
                     VoiceAddress.TakeBack();
-                    Hosts.Clear(Marker);
-                    Certificate.ForgetForPc(ServiceNames);
+                    try { Hosts.Clear(Marker); }
+                    catch (Exception e) when (e is UnauthorizedAccessException or IOException) { throw new AdminStageException(ExitHostsDenied, e.Message, e); }
+                    try { Certificate.ForgetForPc(ServiceNames); }
+                    catch (Exception e) when (e is CryptographicException or UnauthorizedAccessException) { throw new AdminStageException(ExitCertStoreDenied, e.Message, e); }
                     break;
                 default: return 2;
             }
@@ -121,7 +139,7 @@ public static class Program
                 w.Write(e.ToString());
             }
             catch (Exception) { }
-            return 1;
+            return e is AdminStageException se ? se.Code : 1;
         }
     }
 
@@ -129,14 +147,24 @@ public static class Program
     /// that covers anything else, or does not match the listed fingerprint for a public server, is refused.</summary>
     public static void Prepare(string address, string certificateFile)
     {
-        var ip = IPAddress.Parse(address).ToString();
-        var pem = File.ReadAllText(certificateFile);
+        string ip, pem;
+        try
+        {
+            ip = IPAddress.Parse(address).ToString();
+            pem = File.ReadAllText(certificateFile);
+        }
+        catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException)
+        {
+            throw new AdminStageException(ExitBadArgs, e.Message, e);
+        }
         var (ok, reason) = Listed.CheckFit(ip, pem, voice: false).GetAwaiter().GetResult();
-        if (!ok) throw new InvalidOperationException(reason ?? "the server's certificate could not be verified");
+        if (!ok) throw new AdminStageException(ExitCertVerifyFailed, reason ?? "the server's certificate could not be verified");
         using var certificate = Certificate.Parse(pem);
-        if (!Certificate.IsFor(certificate, ServiceNames)) throw new InvalidOperationException("the server's certificate is for more than the game");
-        Certificate.TrustForPc(certificate);
-        Hosts.Set(ip, Marker, ServiceNames);
+        if (!Certificate.IsFor(certificate, ServiceNames)) throw new AdminStageException(ExitCertVerifyFailed, "the server's certificate is for more than the game");
+        try { Certificate.TrustForPc(certificate); }
+        catch (Exception e) when (e is CryptographicException or UnauthorizedAccessException) { throw new AdminStageException(ExitCertStoreDenied, e.Message, e); }
+        try { Hosts.Set(ip, Marker, ServiceNames); }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException) { throw new AdminStageException(ExitHostsDenied, e.Message, e); }
     }
 
     /// <summary>This program again, as administrator (Windows asks the user first); null when they said no.</summary>
@@ -149,13 +177,29 @@ public static class Program
         catch (System.ComponentModel.Win32Exception) { return null; }
     }
 
-    /// <summary>The same, and waits until it is done: true when it worked.</summary>
-    public static bool AsAdmin(params string[] args)
+    /// <summary>The same, and waits until it is done: 0 on success, -1 if UAC was declined/blocked, else exit code.</summary>
+    public static int AsAdminCode(params string[] args)
     {
         using var run = StartAsAdmin(args);
-        run?.WaitForExit();
-        return run?.ExitCode == 0;
+        if (run == null) return -1;
+        run.WaitForExit();
+        return run.ExitCode;
     }
+
+    /// <summary>The same, and waits until it is done: true when it worked.</summary>
+    public static bool AsAdmin(params string[] args) => AsAdminCode(args) == 0;
+
+    /// <summary>Human-readable message for an administrator step failure code.</summary>
+    public static string ExplainAdminError(int code) => code switch
+    {
+        -1 => "Windows permission prompt was declined or blocked. Click Yes when Windows asks, or right-click HighguardConnect.exe and choose Run as administrator.",
+        -2 => "Setup timed out waiting for Windows permission. Try clicking Set up again.",
+        ExitHostsDenied => @"Couldn't edit the Windows hosts file (blocked by antivirus or set to Read-only). Check C:\Windows\System32\drivers\etc\hosts and pause antivirus briefly during Set up.",
+        ExitCertStoreDenied => "Windows blocked trusting the server certificate. Check your antivirus or try Run as administrator.",
+        ExitCertVerifyFailed => "Couldn't verify the server certificate against GitHub. Check your internet connection and try again.",
+        ExitBadArgs => "Setup couldn't read the temporary certificate file. Check antivirus exclusions and try again.",
+        _ => $"Setup failed with Windows error code {code}. Try Run as administrator or check antivirus.",
+    };
 }
 
 /// <summary>The lines in the Windows hosts file that point names at the server. They are marked, so they can be removed
@@ -495,7 +539,7 @@ public static class Listed
                 ? (true, null)
                 : (false, "The server's certificate did not match GitHub's fingerprint.");
         }
-        catch (CryptographicException) { return (false, "The server returned invalid certificate data."); }
+        catch (Exception e) when (e is CryptographicException or ArgumentException) { return (false, "The server returned invalid certificate data."); }
     }
 
     public static async Task<bool> Fits(string address, string pem, bool voice) => (await CheckFit(address, pem, voice)).Ok;
@@ -540,32 +584,58 @@ public static class Lobby
     public static async Task<string?> CertificatePem(string address, string which = "/lobby-cert") =>
         (await FetchCertificate(address, which)).Pem;
 
+    public static string LastTellError { get; private set; } = "";
+    public static string LastReachError { get; private set; } = "";
+
+    static string ShortHttpError(Exception e)
+    {
+        if (e is TaskCanceledException) return "timed out";
+        for (var cur = e; cur != null; cur = cur.InnerException)
+            if (cur is System.Security.Authentication.AuthenticationException)
+                return "TLS certificate not trusted (press Set up)";
+        return e.InnerException?.Message is { Length: > 0 } inner ? inner : e.Message;
+    }
+
     /// <summary>Tells the server this player's Steam ID and name. Without a Steam account the name is one the player
     /// typed, which the server refuses (409) when someone else has it. Returns the HTTP status, 0 for no answer.</summary>
     public static async Task<int> Tell(string address, string steamId, string name)
     {
+        LastTellError = "";
         try
         {
             using var http = Plain();
             var body = new JsonObject { ["steamId"] = steamId, ["name"] = name, ["key"] = Settings.PlayerKey() }.ToJsonString();
             // Where this PC is set up for the server, by the way the game takes: nobody in between reads the key.
             var server = Hosts.Ours() == address ? $"https://{Program.ServiceNames[0]}" : $"http://{address}:{Program.LobbyPort}";
-            return (int)(await http.PostAsync($"{server}/lobby-name", new StringContent(body, Encoding.UTF8, "application/json"))).StatusCode;
+            var code = (int)(await http.PostAsync($"{server}/lobby-name", new StringContent(body, Encoding.UTF8, "application/json"))).StatusCode;
+            if (code != 200) LastTellError = $"HTTP {code}";
+            return code;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return 0; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            LastTellError = ShortHttpError(e);
+            return 0;
+        }
     }
 
     /// <summary>Whether the game would reach the server: its server name leads there, and the certificate is
     /// trusted.</summary>
     public static async Task<bool> GameReaches()
     {
+        LastReachError = "";
         try
         {
             using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(5) };
             var info = JsonNode.Parse(await http.GetStringAsync($"https://{Program.ServiceNames[0]}/lobby-info")) as JsonObject;
-            return info?["lobby"]?.ToString() == "highguard-v2";
+            var ok = info?["lobby"]?.ToString() == "highguard-v2";
+            if (!ok) LastReachError = "unexpected server response";
+            return ok;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { return false; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            LastReachError = ShortHttpError(e);
+            return false;
+        }
     }
 }
 
