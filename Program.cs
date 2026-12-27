@@ -113,19 +113,30 @@ public static class Program
         }
         catch (Exception e)
         {
-            File.WriteAllText(Path.Combine(Path.GetTempPath(), "highguard-connect-admin.txt"), e.ToString());
+            try
+            {
+                var log = Path.Combine(Path.GetTempPath(), $"highguard-connect-admin-{Guid.NewGuid():N}.txt");
+                using var f = new FileStream(log, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                using var w = new StreamWriter(f);
+                w.Write(e.ToString());
+            }
+            catch (Exception) { }
             return 1;
         }
     }
 
     /// <summary>Trusts the server's certificate on this PC and points the game's two names at the server. A certificate
-    /// that covers anything else is refused.</summary>
+    /// that covers anything else, or does not match the listed fingerprint for a public server, is refused.</summary>
     public static void Prepare(string address, string certificateFile)
     {
-        using var certificate = Certificate.Parse(File.ReadAllText(certificateFile));
+        var ip = IPAddress.Parse(address).ToString();
+        var pem = File.ReadAllText(certificateFile);
+        var (ok, reason) = Listed.CheckFit(ip, pem, voice: false).GetAwaiter().GetResult();
+        if (!ok) throw new InvalidOperationException(reason ?? "the server's certificate could not be verified");
+        using var certificate = Certificate.Parse(pem);
         if (!Certificate.IsFor(certificate, ServiceNames)) throw new InvalidOperationException("the server's certificate is for more than the game");
         Certificate.TrustForPc(certificate);
-        Hosts.Set(IPAddress.Parse(address).ToString(), Marker, ServiceNames);
+        Hosts.Set(ip, Marker, ServiceNames);
     }
 
     /// <summary>This program again, as administrator (Windows asks the user first); null when they said no.</summary>
@@ -225,11 +236,17 @@ public static class Certificate
 {
     public static X509Certificate2 Parse(string pem) => X509Certificate2.CreateFromPem(pem);
 
-    /// <summary>Whether a certificate is for these names only, and can't sign others. Nothing else is ever trusted,
+    /// <summary>Whether a certificate is for these names only (no CA bit, no IP SANs). Nothing else is ever trusted,
     /// whatever a server sends.</summary>
-    public static bool IsFor(X509Certificate2 cert, params string[] names) =>
-        cert.Extensions.OfType<X509BasicConstraintsExtension>().Any() && cert.Extensions.OfType<X509BasicConstraintsExtension>().All(e => !e.CertificateAuthority) &&
-        cert.Extensions.OfType<X509SubjectAlternativeNameExtension>().SelectMany(e => e.EnumerateDnsNames()).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(names);
+    public static bool IsFor(X509Certificate2 cert, params string[] names)
+    {
+        var san = cert.Extensions.OfType<X509SubjectAlternativeNameExtension>().ToList();
+        return cert.Extensions.OfType<X509BasicConstraintsExtension>().Any()
+            && cert.Extensions.OfType<X509BasicConstraintsExtension>().All(e => !e.CertificateAuthority)
+            && san.Count > 0
+            && !san.Any(e => e.EnumerateIPAddresses().Any())
+            && san.SelectMany(e => e.EnumerateDnsNames()).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(names);
+    }
 
     /// <summary>Adds it to the PC's trusted certificates, which the game reads.</summary>
     public static void TrustForPc(X509Certificate2 cert)

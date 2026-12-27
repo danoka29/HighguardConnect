@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -55,6 +56,10 @@ public static class Updates
         var part = Next + ".part";
         try
         {
+            if (Newest.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                && !release.Address.StartsWith("https://github.com/danoka29/HighguardConnect/releases/download/", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (release.Sha256.Length != 64 || !release.Sha256.All(char.IsAsciiHexDigit)) return false;
             if (!Replaceable()) return false;
             Directory.CreateDirectory(Path.GetDirectoryName(Next)!);
             using var http = GitHub();
@@ -83,20 +88,31 @@ public static class Updates
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or InvalidOperationException or IOException or UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>Whether this exe can be replaced: its folder can be written to.</summary>
+    static bool IsElevated()
+    {
+        try
+        {
+            using var id = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Whether this exe can be replaced: its folder can be written to, and it is not running elevated.</summary>
     static bool Replaceable()
     {
+        if (IsElevated()) return false;
         try { using var test = new FileStream(Exe + ".part", FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose); return true; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>Starts a newer version that was downloaded, which takes this one's place: true when this app has to close
-    /// for it. Not while this app is open a second time, or still has an administrator run for voice chat.</summary>
+    /// for it. Not while this app is open a second time, running elevated, or still has an administrator run for voice chat.</summary>
     public static bool HandOver()
     {
         try
         {
-            if (!Released || !File.Exists(Next)) return false;
+            if (!Released || IsElevated() || !File.Exists(Next)) return false;
             if (!Version.TryParse(FileVersionInfo.GetVersionInfo(Next).FileVersion, out var next) || next <= Mine) { File.Delete(Next); return false; }
             if (Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Exe)).Length > 1 || !Replaceable()) return false;
             AllowSetForegroundWindow(-1);
@@ -110,6 +126,7 @@ public static class Updates
     /// its place and opens there. When that fails the old one opens again, to stay for now.</summary>
     public static void Replace(string old, int process)
     {
+        if (string.IsNullOrWhiteSpace(old) || !old.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;
         try { using var app = Process.GetProcessById(process); app.WaitForExit(20000); }
         catch (ArgumentException) { }   // closed already
         var replaced = false;

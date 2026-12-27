@@ -485,9 +485,19 @@ public static class Checklist
     {
         var (pem, error) = await Lobby.FetchCertificate(hostAddress);
         if (pem == null) throw new UserError(error ?? "The server's certificate could not be verified.");
-        var file = Path.Combine(Path.GetTempPath(), "highguard-connect-server.crt");
-        await File.WriteAllTextAsync(file, pem);
-        if (!(Game.WantsVoice() ? VoiceAddress.Keep(hostAddress, file) : Program.AsAdmin("prepare", hostAddress, file))) throw new UserError("Windows was not allowed to set this PC up.");
+        var file = Path.Combine(Path.GetTempPath(), $"highguard-connect-{Guid.NewGuid():N}.crt");
+        try
+        {
+            await using (var fs = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await using (var sw = new StreamWriter(fs, new UTF8Encoding(false)))
+                await sw.WriteAsync(pem);
+            if (!(Game.WantsVoice() ? VoiceAddress.Keep(hostAddress, file) : Program.AsAdmin("prepare", hostAddress, file)))
+                throw new UserError("Windows was not allowed to set this PC up.");
+        }
+        finally
+        {
+            try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
 }
