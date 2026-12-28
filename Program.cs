@@ -247,8 +247,9 @@ public static class Hosts
             if (others.Length == 0) session.DeleteValue(Moves);
             else session.SetValue(Moves, others, RegistryValueKind.MultiString);
         }
-        if (mark == null) { File.Delete(Before); return; }
-        File.WriteAllText(Before, Text(Without(mark)), new UTF8Encoding(false));
+        if (mark == null) { if (File.Exists(Before)) { ClearReadOnly(Before); File.Delete(Before); } return; }
+        WriteFile(Before, Text(Without(mark)));
+        ClearReadOnly(File_);
         if (!MoveFileEx(Before, File_, 1 | 4 /* replace the other, at the next start */)) throw new System.ComponentModel.Win32Exception();
     }
 
@@ -267,9 +268,24 @@ public static class Hosts
         return string.Join("\r\n", lines) + "\r\n";
     }
 
+    /// <summary>Clears the Read-only bit if set (common leftover from antivirus/privacy tools) so elevated edits
+    /// to hosts and crash-recovery MoveFileEx succeed instead of throwing UnauthorizedAccessException.</summary>
+    public static void ClearReadOnly(string path)
+    {
+        if (!File.Exists(path)) return;
+        var attrs = File.GetAttributes(path);
+        if ((attrs & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attrs & ~FileAttributes.ReadOnly);
+    }
+
+    public static void WriteFile(string path, string content)
+    {
+        ClearReadOnly(path);
+        File.WriteAllText(path, content, new UTF8Encoding(false));
+    }
+
     static void Write(List<string> lines)
     {
-        File.WriteAllText(File_, Text(lines), new UTF8Encoding(false));
+        WriteFile(File_, Text(lines));
         try { Process.Start(new ProcessStartInfo("ipconfig", "/flushdns") { CreateNoWindow = true, UseShellExecute = false })?.WaitForExit(5000); }
         catch (System.ComponentModel.Win32Exception) { }
     }
