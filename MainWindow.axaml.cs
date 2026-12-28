@@ -253,7 +253,9 @@ public sealed partial class MainWindow : Window
             return;
         }
         var found = _foundHosts.FirstOrDefault(h => h.Address == addr);
-        ServerPillText.Text = found != null ? $"{found.Host}'s server" : "Custom server";
+        if (found == null) { ServerPillText.Text = "Custom server"; return; }
+        var regions = found.Regions is { Count: > 1 } r ? $" · {string.Join(" / ", r)} (auto)" : "";
+        ServerPillText.Text = $"{found.Host}'s server{regions}";
     }
 
     async Task FindHosts()
@@ -500,7 +502,7 @@ public sealed partial class MainWindow : Window
         LobbyHeadlineText.Text = (headline.Length > 0 ? headline : inMatchCount + people.Count > 0 ? "LOBBY ACTIVE" : "LOBBY OPEN").ToUpperInvariant();
         LobbyHeadlineText.Foreground = hasCountdown ? BrushGoldBright : BrushTextBright;
         // Strip redundant ready/idle/playing counts from sub-headline since the right-side badges display them cleanly.
-        var countdownMatch = Regex.Match(detail, @"Next match in \d+\s*s", RegexOptions.IgnoreCase);
+        var countdownMatch = Regex.Match(detail, @"Next match in \d+\s*s(?:\s*\([^)]+\))?", RegexOptions.IgnoreCase);
         if (countdownMatch.Success && !hasCountdown)
         {
             LobbySubHeadlineText.Text = $"·  {countdownMatch.Value}";

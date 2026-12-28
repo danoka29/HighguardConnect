@@ -69,8 +69,8 @@ public static class Tailscale
     public static void Download() => Process.Start(new ProcessStartInfo("https://tailscale.com/download/windows") { UseShellExecute = true });
 }
 
-/// <summary>A server found on the network: its address and whose it is.</summary>
-public sealed record FoundHost(string Address, string Host, int Online);
+/// <summary>A server found on the network: its address, whose it is, and any active match regions.</summary>
+public sealed record FoundHost(string Address, string Host, int Online, List<string>? Regions = null);
 
 /// <summary>Finding the server without typing an address: the machines this PC knows on Tailscale (its peers, which
 /// include PCs shared with it) and on Radmin VPN (its neighbours on the Radmin adapter), each asked whether it has one.</summary>
@@ -118,8 +118,21 @@ public static class HostFinder
         var candidates = TailscalePeers().Concat(RadminNeighbours()).Prepend(lastUsed ?? "").Prepend((await Listed.Find())?.Address ?? "")
             .Where(a => a.Length > 0 && (includeSelf && a == lastUsed || !mine.Contains(a)) && !a.EndsWith(".255") && a != "26.0.0.1").Distinct().Take(64).ToList();
         var answers = await Task.WhenAll(candidates.Select(async a => (a, info: await Lobby.Info(a))));
+        static List<string> RegionsOf(System.Text.Json.Nodes.JsonNode info)
+        {
+            var list = new List<string>();
+            if (info["region"]?.ToString()?.Trim() is { Length: > 0 } main) list.Add(main);
+            if (info["nodes"] is System.Text.Json.Nodes.JsonArray nodes)
+            {
+                if (list.Count == 0 && nodes.Count > 0) list.Add("EU");
+                foreach (var n in nodes.OfType<System.Text.Json.Nodes.JsonObject>())
+                    if (n["region"]?.ToString()?.Trim() is { Length: > 0 } r && !list.Contains(r, StringComparer.OrdinalIgnoreCase))
+                        list.Add(r);
+            }
+            return list;
+        }
         return answers.Where(x => x.info?["lobby"]?.ToString() == "highguard-v2")
-            .Select(x => new FoundHost(x.a, x.info!["host"]?.ToString() is { Length: > 0 } h ? h : "someone", (int?)x.info!["online"] ?? 0))
+            .Select(x => new FoundHost(x.a, x.info!["host"]?.ToString() is { Length: > 0 } h ? h : "someone", (int?)x.info!["online"] ?? 0, RegionsOf(x.info!)))
             .ToList();
     }
 }
@@ -516,7 +529,7 @@ public static class Checklist
         else if (Game.ChosenFolder() is { } chosen) yield return new Check(true, $"Highguard is installed (the folder you chose: {chosen})");
         else if (Settings.Load().GameFolder is { Length: > 0 } gone)
             yield return new Check(false, $"Highguard isn't in the folder you chose: {gone}");
-        else yield return new Check(false, "Highguard isn't installed, or not where Steam says (Game folder)",
+        else yield return new Check(false, "Highguard isn't installed. Owned it on Steam before shutdown? Press Set up to reinstall (steam://install/4128260). Accounts without a Steam license can't download it there.",
                                     () => Do(Game.Install));
         if (Game.Folder() is { } gameFolder)
         {

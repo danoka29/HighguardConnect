@@ -130,7 +130,8 @@
                     BorderBrush="#322E3C"
                     BorderThickness="1"
                     CornerRadius="2"
-                    Padding="0">
+                    Padding="0"
+                    ToolTip.Tip="Voice status follows Preferred Voice Chat in Highguard's Audio settings. Set it to None to turn off voice and skip the launch prompt.">
               <Grid ColumnDefinitions="3,Auto">
                 <Border Grid.Column="0" Background="{StaticResource HgGold}" />
                 <StackPanel Grid.Column="1" Margin="11,6,14,6" Spacing="0">
@@ -417,39 +418,42 @@
                     CornerRadius="2">
               <Grid RowDefinitions="2,*">
                 <Border Grid.Row="0" Background="{StaticResource HgGoldDivider}" />
-                <StackPanel Grid.Row="1" Margin="18,15,18,16" Spacing="12">
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="18,15,18,16" Spacing="10">
                   <TextBlock Text="BEFORE YOU JOIN"
                              FontSize="12"
                              FontWeight="Bold"
                              LetterSpacing="2.4"
                              Foreground="{StaticResource HgGoldBright}" />
 
-                  <StackPanel Spacing="10">
+                  <StackPanel Spacing="9">
                     <Grid ColumnDefinitions="22,*">
                       <TextBlock Grid.Column="0" Text="1" FontWeight="Bold" Foreground="{StaticResource HgGold}" FontSize="13" />
-                      <TextBlock Grid.Column="1" Text="Install Steam and Highguard, and sign in to Steam." TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource HgTextPrimary}" />
+                      <TextBlock Grid.Column="1" Text="Install Steam and Highguard, and sign in to Steam. (Uninstalled it? Set up can reinstall it if your Steam account owned it.)" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource HgTextPrimary}" />
                     </Grid>
                     <Grid ColumnDefinitions="22,*">
                       <TextBlock Grid.Column="0" Text="2" FontWeight="Bold" Foreground="{StaticResource HgGold}" FontSize="13" />
-                      <TextBlock Grid.Column="1" Text="Press Set up, and say Yes when Windows asks." TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource HgTextPrimary}" />
+                      <TextBlock Grid.Column="1" Text="Press Set up, and say Yes when Windows asks." TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource HgTextPrimary}" />
                     </Grid>
                     <Grid ColumnDefinitions="22,*">
                       <TextBlock Grid.Column="0" Text="3" FontWeight="Bold" Foreground="{StaticResource HgGold}" FontSize="13" />
-                      <TextBlock Grid.Column="1" Text="Pick the server and press Play. In the game you can invite others to your party, or just press Play." TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource HgTextPrimary}" />
+                      <TextBlock Grid.Column="1" Text="Press Play. Invite anyone from the in-game Social list (everyone online appears automatically) or queue solo. You can't join matches in progress, only rejoin if you disconnect." TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource HgTextPrimary}" />
                     </Grid>
                     <Grid ColumnDefinitions="22,*">
                       <TextBlock Grid.Column="0" Text="4" FontWeight="Bold" Foreground="{StaticResource HgGold}" FontSize="13" />
-                      <TextBlock Grid.Column="1" Text="Voice chat is the game's own, push to talk. Windows asks once each time you play to set it up, and it undoes itself when you close the game. Don't want it? Set Preferred Voice Chat to None in the game's settings." TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource HgTextPrimary}" />
+                      <TextBlock Grid.Column="1" Text="Voice chat is push to talk. Windows asks once each launch to enable it and undoes it when you close the game. Don't want it? Set Preferred Voice Chat to None in Audio settings." TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource HgTextPrimary}" />
                     </Grid>
                   </StackPanel>
 
-                  <Border Height="1" Background="#282532" Margin="0,4" />
+                  <Border Height="1" Background="#282532" Margin="0,2" />
 
-                  <StackPanel Spacing="5">
-                    <TextBlock Text="Highguard is installed but not found? Press Game folder." TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource HgTextSecondary}" />
-                    <TextBlock Text="Remove setup puts this PC back to normal." TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource HgTextSecondary}" />
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="Regions are automatic (EU / US-East): matches pick the closest region for the players in them. No server switching needed." TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource HgTextSecondary}" />
+                    <TextBlock Text="Smaller queues merge into whichever mode most players are queuing (usually Raid 3v3) so nobody sits alone." TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource HgTextSecondary}" />
+                    <TextBlock Text="Game not found? Press Game folder. Remove setup puts this PC back to normal." TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource HgTextSecondary}" />
                   </StackPanel>
                 </StackPanel>
+                </ScrollViewer>
               </Grid>
             </Border>
           </Grid>
@@ -471,7 +475,7 @@
                     MaxWidth="860">
               <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
                 <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{StaticResource HgAmber}" VerticalAlignment="Center" />
-                <Button x:Name="ServerPillBtn" Classes="hg-link" Padding="0" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource HgTextBright}" Click="OnNavSetupClick">
+                <Button x:Name="ServerPillBtn" Classes="hg-link" Padding="0" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource HgTextBright}" Click="OnNavSetupClick" ToolTip.Tip="One server handles all regions automatically, picking the closest region for the players in each match.">
                   <TextBlock x:Name="ServerPillText" Text="Looking for server..." />
                 </Button>
                 <Border Width="1" Height="12" Background="#3A3646" VerticalAlignment="Center" />
@@ -576,24 +580,28 @@
             </Grid>
 
             <!-- Steps -->
-            <StackPanel Grid.Row="1" Margin="24,20,24,18" Spacing="12">
+            <StackPanel Grid.Row="1" Margin="24,18,24,16" Spacing="11">
               <Grid ColumnDefinitions="24,*">
                 <TextBlock Grid.Column="0" Text="1" FontWeight="Bold" Foreground="{StaticResource HgGold}" FontSize="13.5" />
-                <TextBlock Grid.Column="1" Text="Install Steam and Highguard, and sign in to Steam." TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource HgTextPrimary}" />
+                <TextBlock Grid.Column="1" Text="Install Steam and Highguard, and sign in to Steam. (Uninstalled it? Set up can reinstall it if your Steam account owned it.)" TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource HgTextPrimary}" />
               </Grid>
               <Grid ColumnDefinitions="24,*">
                 <TextBlock Grid.Column="0" Text="2" FontWeight="Bold" Foreground="{StaticResource HgGold}" FontSize="13.5" />
-                <TextBlock Grid.Column="1" Text="Press Set up, and say Yes when Windows asks." TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource HgTextPrimary}" />
+                <TextBlock Grid.Column="1" Text="Press Set up, and say Yes when Windows asks." TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource HgTextPrimary}" />
               </Grid>
               <Grid ColumnDefinitions="24,*">
                 <TextBlock Grid.Column="0" Text="3" FontWeight="Bold" Foreground="{StaticResource HgGold}" FontSize="13.5" />
-                <TextBlock Grid.Column="1" Text="Pick the server and press Play. In the game you can invite the others to your party, or just press Play." TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource HgTextPrimary}" />
+                <TextBlock Grid.Column="1" Text="Press Play. Invite anyone from the in-game Social list (everyone online appears automatically) or queue solo. You can't join matches in progress, only rejoin if you disconnect." TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource HgTextPrimary}" />
               </Grid>
               <Grid ColumnDefinitions="24,*">
                 <TextBlock Grid.Column="0" Text="4" FontWeight="Bold" Foreground="{StaticResource HgGold}" FontSize="13.5" />
-                <TextBlock Grid.Column="1" Text="Voice chat is the game's own, push to talk. Windows asks once each time you play to set it up, and it undoes itself when you close the game. Don't want it? Set Preferred Voice Chat to None in the game's settings." TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource HgTextPrimary}" />
+                <TextBlock Grid.Column="1" Text="Voice chat is push to talk. Windows asks once each launch to enable it and undoes it when you close the game. Don't want it? Set Preferred Voice Chat to None in Audio settings." TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource HgTextPrimary}" />
               </Grid>
-              <Border Height="1" Background="#272432" Margin="0,4" />
+              <Border Height="1" Background="#272432" Margin="0,3" />
+              <TextBlock Text="Regions are automatic (EU / US-East): matches pick the closest region for the players in them, and smaller queues merge into the most-queued mode so nobody sits alone."
+                         TextWrapping="Wrap"
+                         FontSize="12"
+                         Foreground="{StaticResource HgTextSecondary}" />
               <TextBlock Text="Highguard is installed but not found? Press Game folder. Remove setup puts this PC back to normal."
                          TextWrapping="Wrap"
                          FontSize="12"
