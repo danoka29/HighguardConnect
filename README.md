@@ -17,6 +17,6 @@ What it changes on your PC:
 - the server's certificate is trusted, only for those two addresses
 - with voice chat on, the same for `unity.vivox.com` while the game runs
 
-**Remove setup** undoes all of it. Your game files are not touched. The app sends your Steam name and ID to the server, with a random ID it made for you, and nothing else. It updates itself from this page when it opens, and GitHub builds it from the code here.
+**Remove setup** undoes all of it. Your game files are not touched. The app sends your Steam name and ID to the server, with a random ID it made for you, and nothing else. That ID is your account: it is also kept in `%LOCALAPPDATA%\HighguardConnect`, so your progress stays if you move the app or download it again. It updates itself from this page when it opens, and GitHub builds it from the code here.
 
 Not affiliated with Wildlight Entertainment, the developers of Highguard.

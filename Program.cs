@@ -441,13 +441,7 @@ public static class Listed
             : null;
     }
 
-    static void Remember(Server? server)
-    {
-        var settings = Settings.Load();
-        if (settings.LastServer == server) return;
-        settings.LastServer = server;
-        settings.Save();
-    }
+    static void Remember(Server? server) => Settings.Change(settings => settings.LastServer = server);
 
     /// <summary>Connects IPv4 first so broken ISP IPv6 routes don't stall GitHub requests until timeout.</summary>
     static HttpClient CreateClient(bool useProxy)
@@ -670,22 +664,73 @@ public sealed class Settings
     /// <summary>Last server entry verified from GitHub, kept as a fallback during brief GitHub outages.</summary>
     public Listed.Server? LastServer { get; set; }
 
+    // The key a second time, apart from the app: downloaded again, or opened straight from the zip, the app runs in another
+    // folder, and its player would start from nothing there.
+    static string KeyFile => Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? AppContext.BaseDirectory, "HighguardConnect", "player.key");
+    static readonly object Gate = new();   // the window and the look for the server's address both save
+
     public static string PlayerKey()
     {
-        var settings = Load();
-        if (settings.Key.Length != 64) { settings.Key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(); settings.Save(); }
-        return settings.Key;
+        lock (Gate)
+        {
+            var settings = Load();
+            if (settings.Key.Length != 64) settings.Key = KeptKey();
+            if (settings.Key.Length != 64) settings.Key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+            settings.Save();
+            return settings.Key;
+        }
+    }
+
+    static string KeptKey()
+    {
+        try { return File.ReadAllText(KeyFile).Trim() is { Length: 64 } key && key.All(char.IsAsciiHexDigitLower) ? key : ""; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
     }
 
     public static Settings Load()
     {
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(Program.SettingsFile)) ?? new(); }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+        lock (Gate)
+            for (var tries = 0; ; tries++)
+                try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(Program.SettingsFile)) ?? new(); }
+                catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or JsonException) { return new(); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)   // open in a virus scanner, say
+                {
+                    if (tries == 10) return new();
+                    Thread.Sleep(50);
+                }
+    }
+
+    /// <summary>Changes the file, whatever the window has not saved yet.</summary>
+    public static void Change(Action<Settings> change)
+    {
+        lock (Gate)
+        {
+            var settings = Load();
+            var before = JsonSerializer.Serialize(settings);
+            change(settings);
+            if (JsonSerializer.Serialize(settings) != before) settings.Save();
+        }
     }
 
     public void Save()
     {
-        try { File.WriteAllText(Program.SettingsFile, JsonSerializer.Serialize(this)); }
+        lock (Gate)
+        {
+            if (Key.Length != 64) Key = Load().Key;   // one that was made since these were read stays
+            Put(Program.SettingsFile, JsonSerializer.Serialize(this));
+            if (Key.Length == 64 && KeptKey() != Key) Put(KeyFile, Key);
+        }
+    }
+
+    // In one step, so that nothing is lost when it is cut off.
+    static void Put(string file, string text)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file + ".new", text);
+            File.Move(file + ".new", file, true);
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }
