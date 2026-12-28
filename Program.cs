@@ -662,6 +662,7 @@ public sealed class Settings
     public string Name { get; set; } = "";   // typed when the app finds no Steam account
     public string GameFolder { get; set; } = "";   // chosen when the app can't find Highguard through Steam
     public bool HideJoinGuide3 { get; set; }   // the number goes up when the steps change, so they show again
+    public List<string> DismissedExtraFiles { get; set; } = new();   // extra game-folder items the player chose to ignore
 
     /// <summary>This player's own secret, made once: a server on the internet knows them by it.</summary>
     public string Key { get; set; } = "";

@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
 
     List<FoundHost> _foundHosts = new();
     List<Check> _checks = new();
+    List<string>? _pendingDismissItems;
     bool _updatingServers;
     bool _used;
     bool _busy;
@@ -64,6 +65,7 @@ public sealed partial class MainWindow : Window
         ServerAddressBox.Text = _settings.HostAddress;
         CustomNameBox.Text = _settings.Name;
         VersionText.Text = VersionLabel();
+        UpdateWindowChrome();
         UpdateIdentity();
 
         _poll.Tick += async (_, _) =>
@@ -90,13 +92,35 @@ public sealed partial class MainWindow : Window
 
     // ------------------------------------------------------------------ window chrome & nav
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty || change.Property == OffScreenMarginProperty)
+            UpdateWindowChrome();
+    }
+
+    void UpdateWindowChrome()
+    {
+        if (WindowFrameBorder == null) return;
+        var max = WindowState == WindowState.Maximized;
+        WindowFrameBorder.Padding = max ? OffScreenMargin : default;
+        WindowFrameBorder.BorderThickness = max ? default : new Thickness(1);
+        MaxIcon.IsVisible = !max;
+        RestoreIcon.IsVisible = max;
+        ToolTip.SetTip(MaximizeBtn, max ? "Restore" : "Maximize");
+    }
+
+    void ToggleMaximize() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
     void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && e.Source is Border or Grid)
-            BeginMoveDrag(e);
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.Source is not (Border or Grid)) return;
+        if (e.ClickCount == 2) ToggleMaximize();
+        else BeginMoveDrag(e);
     }
 
     void OnMinimizeClick(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    void OnMaximizeClick(object? sender, RoutedEventArgs e) => ToggleMaximize();
     void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
 
     void SetActiveTab(bool setup)
@@ -123,6 +147,39 @@ public sealed partial class MainWindow : Window
         GuideOverlay.IsVisible = false;
         _settings.HideJoinGuide3 = GuideDontShowCheck.IsChecked == true;
         _settings.Save();
+    }
+
+    void ShowDismissOverlay(List<string> items)
+    {
+        _pendingDismissItems = items.ToList();
+        DismissFilesListText.Text = string.Join("\n", items.Take(12)) + (items.Count > 12 ? $"\n(+{items.Count - 12} more)" : "");
+        DismissOverlay.IsVisible = true;
+    }
+
+    void OnAlertDismissClick(object? sender, RoutedEventArgs e)
+    {
+        var items = _checks.FirstOrDefault(c => !c.Ok && c.Warning && c.DismissItems is { Count: > 0 })?.DismissItems;
+        if (items is { Count: > 0 }) ShowDismissOverlay(items);
+    }
+
+    void OnDismissCancelClick(object? sender, RoutedEventArgs e)
+    {
+        DismissOverlay.IsVisible = false;
+        _pendingDismissItems = null;
+    }
+
+    async void OnDismissConfirmClick(object? sender, RoutedEventArgs e)
+    {
+        DismissOverlay.IsVisible = false;
+        if (_pendingDismissItems is { Count: > 0 } items)
+        {
+            var merged = new HashSet<string>(_settings.DismissedExtraFiles ?? new(), StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items) merged.Add(item);
+            _settings.DismissedExtraFiles = merged.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            _settings.Save();
+            _pendingDismissItems = null;
+            await RefreshAll(find: false);
+        }
     }
 
     // ------------------------------------------------------------------ auto-updater
@@ -245,6 +302,7 @@ public sealed partial class MainWindow : Window
         var primaryWarn = warnings.FirstOrDefault(w => w.Fix != null);
         AlertVerifyBtn.IsVisible = blocking.Count == 0 && primaryWarn != null;
         if (primaryWarn != null) AlertVerifyBtn.Content = primaryWarn.FixLabel ?? "Verify in Steam";
+        AlertDismissBtn.IsVisible = blocking.Count == 0 && warnings.Count > 0 && warnings[0].DismissItems is { Count: > 0 };
 
         if (blocking.Count > 0)
         {
@@ -321,6 +379,12 @@ public sealed partial class MainWindow : Window
             {
                 if (check.Warning && check.Fix != null)
                 {
+                    var actions = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 6,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    };
                     var verifyBtn = new Button
                     {
                         Content = check.FixLabel ?? "Verify in Steam",
@@ -330,8 +394,28 @@ public sealed partial class MainWindow : Window
                     };
                     verifyBtn.Classes.Add("hg-secondary");
                     verifyBtn.Click += async (_, _) => await RunAction(verifyBtn, check.Fix);
-                    Grid.SetColumn(verifyBtn, 2);
-                    grid.Children.Add(verifyBtn);
+                    actions.Children.Add(verifyBtn);
+                    if (check.DismissItems is { Count: > 0 } dismissItems)
+                    {
+                        var dismissBtn = new Button
+                        {
+                            Width = 24,
+                            Height = 24,
+                            Content = new Avalonia.Controls.Shapes.Path
+                            {
+                                Data = Geometry.Parse("M 0,0 L 8,8 M 8,0 L 0,8"),
+                                Stroke = BrushTextSecondary,
+                                StrokeThickness = 1.3,
+                            },
+                            VerticalAlignment = VerticalAlignment.Center,
+                        };
+                        dismissBtn.Classes.Add("win-btn");
+                        ToolTip.SetTip(dismissBtn, "Dismiss warning");
+                        dismissBtn.Click += (_, _) => ShowDismissOverlay(dismissItems);
+                        actions.Children.Add(dismissBtn);
+                    }
+                    Grid.SetColumn(actions, 2);
+                    grid.Children.Add(actions);
                 }
                 else
                 {

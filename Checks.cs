@@ -10,7 +10,7 @@ namespace HighguardLauncher;
 
 /// <summary>One line of the checklist: whether it holds, what to show, and the fix (null: the player's to do).
 /// A warning is shown prominently in the UI without blocking Play.</summary>
-public sealed record Check(bool Ok, string Text, Func<Task>? Fix = null, bool Warning = false, string? FixLabel = null);
+public sealed record Check(bool Ok, string Text, Func<Task>? Fix = null, bool Warning = false, string? FixLabel = null, List<string>? DismissItems = null);
 
 public static class Radmin
 {
@@ -525,6 +525,8 @@ public static class Checklist
             static string FileList(List<string> items) =>
                 string.Join(", ", items.Take(12)) + (items.Count > 12 ? $" (+{items.Count - 12} more)" : "");
             var report = GameIntegrity.Inspect(gameFolder);
+            var dismissed = new HashSet<string>(Settings.Load().DismissedExtraFiles ?? new(), StringComparer.OrdinalIgnoreCase);
+            var activeExtra = report.ExtraFiles.Where(f => !dismissed.Contains(f)).ToList();
             if (report.HasProtectedSteamConflict)
             {
                 const string steamRel = @"Engine\Binaries\ThirdParty\Steamworks\Steamv157\Win64";
@@ -539,13 +541,14 @@ public static class Checklist
                     Warning: true,
                     FixLabel: extraSteam.Count > 0 ? "Open folder" : "Verify in Steam");
             }
-            if (report.ExtraFiles.Count > 0)
+            if (activeExtra.Count > 0)
                 yield return new Check(
                     false,
-                    $"Extra files in your Highguard folder can crash the game (Steam Verify won't remove them). Delete or move these out{(report.ModifiedCore.Count > 0 ? ", then Verify in Steam" : "")}: {FileList(report.ExtraFiles)}.",
+                    $"Extra files in your Highguard folder can crash the game (Steam Verify won't remove them). Delete or move these out{(report.ModifiedCore.Count > 0 ? ", then Verify in Steam" : "")}: {FileList(activeExtra)}.",
                     () => Do(() => Game.OpenFolder()),
                     Warning: true,
-                    FixLabel: "Open folder");
+                    FixLabel: "Open folder",
+                    DismissItems: activeExtra);
             else if (report.ModifiedCore.Count > 0)
                 yield return new Check(
                     false,
@@ -554,7 +557,9 @@ public static class Checklist
                     Warning: true,
                     FixLabel: "Verify in Steam");
             else if (!report.HasProtectedSteamConflict)
-                yield return new Check(true, "Highguard game files are unmodified");
+                yield return new Check(true, report.ExtraFiles.Count > 0
+                    ? "Highguard game files checked (extra files warning dismissed)"
+                    : "Highguard game files are unmodified");
         }
     }
 
