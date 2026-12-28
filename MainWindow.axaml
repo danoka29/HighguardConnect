@@ -622,7 +622,7 @@
                 CornerRadius="2">
           <Grid RowDefinitions="54,Auto,Auto">
             <Grid Grid.Row="0" Background="#16141D">
-              <TextBlock Text="DISMISS EXTRA FILES WARNING?"
+              <TextBlock Text="DISMISS GAME FILE WARNING?"
                          Margin="24,0"
                          VerticalAlignment="Center"
                          FontSize="14.5"
@@ -633,7 +633,7 @@
             </Grid>
 
             <StackPanel Grid.Row="1" Margin="24,18,24,18" Spacing="12">
-              <TextBlock Text="Are you sure you want to dismiss this warning? Extra files in your Highguard folder (like mods or leftovers from other launchers) can crash the game, and Steam Verify won't remove them."
+              <TextBlock Text="Are you sure you want to dismiss this warning? Extra or modified files in your Highguard folder (like mods or leftovers from other launchers) can crash the game."
                          TextWrapping="Wrap"
                          FontSize="13"
                          Foreground="{StaticResource HgTextPrimary}" />
@@ -648,7 +648,7 @@
                            FontSize="12"
                            Foreground="{StaticResource HgAmber}" />
               </Border>
-              <TextBlock Text="This warning won't appear again for these files unless new extra files are added."
+              <TextBlock Text="This warning won't appear again for these files unless new extra or modified files are detected."
                          TextWrapping="Wrap"
                          FontSize="12"
                          Foreground="{StaticResource HgTextSecondary}" />

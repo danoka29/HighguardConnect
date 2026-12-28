@@ -527,6 +527,7 @@ public static class Checklist
             var report = GameIntegrity.Inspect(gameFolder);
             var dismissed = new HashSet<string>(Settings.Load().DismissedExtraFiles ?? new(), StringComparer.OrdinalIgnoreCase);
             var activeExtra = report.ExtraFiles.Where(f => !dismissed.Contains(f)).ToList();
+            var activeModified = report.ModifiedCore.Where(f => !dismissed.Contains(f)).ToList();
             if (report.HasProtectedSteamConflict)
             {
                 const string steamRel = @"Engine\Binaries\ThirdParty\Steamworks\Steamv157\Win64";
@@ -544,21 +545,22 @@ public static class Checklist
             if (activeExtra.Count > 0)
                 yield return new Check(
                     false,
-                    $"Extra files in your Highguard folder can crash the game (Steam Verify won't remove them). Delete or move these out{(report.ModifiedCore.Count > 0 ? ", then Verify in Steam" : "")}: {FileList(activeExtra)}.",
+                    $"Extra files in your Highguard folder can crash the game (Steam Verify won't remove them). Delete or move these out: {FileList(activeExtra)}.",
                     () => Do(() => Game.OpenFolder()),
                     Warning: true,
                     FixLabel: "Open folder",
                     DismissItems: activeExtra);
-            else if (report.ModifiedCore.Count > 0)
+            if (activeModified.Count > 0)
                 yield return new Check(
                     false,
-                    $"Modified game files detected ({FileList(report.ModifiedCore)}). Another launcher or patch may crash the game. Verify game files in Steam.",
+                    $"Modified game files detected ({FileList(activeModified)}). Another launcher or patch may crash the game. Verify game files in Steam.",
                     () => Do(Game.VerifyInSteam),
                     Warning: true,
-                    FixLabel: "Verify in Steam");
-            else if (!report.HasProtectedSteamConflict)
-                yield return new Check(true, report.ExtraFiles.Count > 0
-                    ? "Highguard game files checked (extra files warning dismissed)"
+                    FixLabel: "Verify in Steam",
+                    DismissItems: activeModified);
+            if (activeExtra.Count == 0 && activeModified.Count == 0 && !report.HasProtectedSteamConflict)
+                yield return new Check(true, report.ExtraFiles.Count > 0 || report.ModifiedCore.Count > 0
+                    ? "Highguard game files checked (warning dismissed)"
                     : "Highguard game files are unmodified");
         }
     }

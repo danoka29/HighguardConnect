@@ -158,8 +158,11 @@ public sealed partial class MainWindow : Window
 
     void OnAlertDismissClick(object? sender, RoutedEventArgs e)
     {
-        var items = _checks.FirstOrDefault(c => !c.Ok && c.Warning && c.DismissItems is { Count: > 0 })?.DismissItems;
-        if (items is { Count: > 0 }) ShowDismissOverlay(items);
+        var items = _checks.Where(c => !c.Ok && c.Warning && c.DismissItems is { Count: > 0 })
+                           .SelectMany(c => c.DismissItems!)
+                           .Distinct(StringComparer.OrdinalIgnoreCase)
+                           .ToList();
+        if (items.Count > 0) ShowDismissOverlay(items);
     }
 
     void OnDismissCancelClick(object? sender, RoutedEventArgs e)
@@ -299,10 +302,10 @@ public sealed partial class MainWindow : Window
         var gameMissing = !Game.Installed();
         QuickFolderBtn.IsVisible = gameMissing;
         AlertFolderBtn.IsVisible = gameMissing;
-        var primaryWarn = warnings.FirstOrDefault(w => w.Fix != null);
-        AlertVerifyBtn.IsVisible = blocking.Count == 0 && primaryWarn != null;
-        if (primaryWarn != null) AlertVerifyBtn.Content = primaryWarn.FixLabel ?? "Verify in Steam";
-        AlertDismissBtn.IsVisible = blocking.Count == 0 && warnings.Count > 0 && warnings[0].DismissItems is { Count: > 0 };
+        var primaryWarn = warnings.FirstOrDefault();
+        AlertVerifyBtn.IsVisible = blocking.Count == 0 && primaryWarn?.Fix != null;
+        if (primaryWarn?.Fix != null) AlertVerifyBtn.Content = primaryWarn.FixLabel ?? "Verify in Steam";
+        AlertDismissBtn.IsVisible = blocking.Count == 0 && warnings.Count > 0 && warnings.All(w => w.DismissItems is { Count: > 0 });
 
         if (blocking.Count > 0)
         {
