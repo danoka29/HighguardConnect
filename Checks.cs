@@ -358,7 +358,7 @@ public static class GameIntegrity
             {
                 var full = Path.Combine(folder, rel);
                 if (!File.Exists(full)) continue;
-                if (!HasValidSignature(full)) modifiedCore.Add(Path.GetFileName(rel));
+                if (!AsSigned(full)) modifiedCore.Add(Path.GetFileName(rel));
             }
 
             const string steamRel = @"Engine\Binaries\ThirdParty\Steamworks\Steamv157\Win64";
@@ -366,7 +366,7 @@ public static class GameIntegrity
             if (Directory.Exists(steamDir))
             {
                 var steamApi = Path.Combine(steamDir, "steam_api64.dll");
-                if (File.Exists(steamApi) && !HasValidSignature(steamApi))
+                if (File.Exists(steamApi) && !AsSigned(steamApi))
                     steamIssues.Add("steam_api64.dll");
                 if (Directory.Exists(Path.Combine(steamDir, "steam_settings")))
                     steamIssues.Add("steam_settings");
@@ -420,8 +420,12 @@ public static class GameIntegrity
     [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = false, CharSet = CharSet.Unicode)]
     static extern uint WinVerifyTrust(IntPtr hwnd, ref Guid pgActionID, ref WinTrustData pWVTData);
 
-    static bool HasValidSignature(string path)
+    /// <summary>Whether the file is as its maker signed it. Only a digest that does not match, or no signature at all, says that
+    /// it was changed. Whether Windows can follow the certificate up to a root it knows depends on the PC (one it has not
+    /// needed yet would have to be fetched): Steam's own vivoxsdk.dll was called modified on those that could not.</summary>
+    static bool AsSigned(string path)
     {
+        const uint BadDigest = 0x80096010, NoSignature = 0x800B0100, UnknownForm = 0x800B0003, UnknownProvider = 0x800B0001;
         const uint WtdUiNone = 2, WtdRevokeNone = 0, WtdChoiceFile = 1;
         const uint WtdStateActionVerify = 1, WtdStateActionClose = 2;
         const uint WtdRevocationCheckNone = 0x00000080, WtdCacheOnlyUrlRetrieval = 0x00001000;
@@ -444,8 +448,7 @@ public static class GameIntegrity
                 dwStateAction = WtdStateActionVerify,
                 dwProvFlags = WtdRevocationCheckNone | WtdCacheOnlyUrlRetrieval,
             };
-            var status = WinVerifyTrust(IntPtr.Zero, ref action, ref data);
-            return status == 0;
+            return WinVerifyTrust(IntPtr.Zero, ref action, ref data) is not (BadDigest or NoSignature or UnknownForm or UnknownProvider);
         }
         catch { return true; }
         finally
